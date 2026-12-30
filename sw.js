@@ -1,6 +1,6 @@
 // Always fetches the newest version when online, and uses the saved copy when offline.
 const CACHE = "visual-electronics";
-const FILES = ["./", "ohms-law.html", "led-resistor.html", "voltage-divider.html", "series-parallel.html", "rc-circuit.html", "rc-filter.html", "transistor.html", "amplifier.html",
+const FILES = ["./", "ohms-law.html", "led-resistor.html", "voltage-divider.html", "series-parallel.html", "rc-circuit.html", "rc-filter.html", "transistor.html", "amplifier.html", "privacy.html",
   "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {

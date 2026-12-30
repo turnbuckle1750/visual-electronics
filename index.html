@@ -38,6 +38,7 @@
   #menu b { display: block; font-size: 18px; color: var(--color); }
   #menu span { color: var(--muted); font-size: 15px; line-height: 1.35; display: block; }
 
+  .foot { margin-top: 20px; } .foot a { display: inline-block; padding: 10px 0; color: var(--muted); }
   svg { display: block; }
 
   /* ---------- AN OPEN TOOL: fills the screen below the back link ---------- */
@@ -96,7 +97,8 @@ function open() {
   }
   el("app").innerHTML = `<h1>Visual Electronics</h1><p>Drag a slider and see what happens in the circuit.</p>
     <nav id="menu">${Object.entries(TOOLS).map(([id, t]) => `<a href="#${id}" style="--color:${t.color}">
-      <svg viewBox="0 0 64 64" aria-hidden="true">${t.icon}</svg><div><b>${t.title}</b><span>${t.menu}</span></div></a>`).join("")}</nav>`;
+      <svg viewBox="0 0 64 64" aria-hidden="true">${t.icon}</svg><div><b>${t.title}</b><span>${t.menu}</span></div></a>`).join("")}</nav>
+    <p class="foot"><a href="privacy.html">Privacy</a></p>`;
 }
 addEventListener("hashchange", open);
 open();
