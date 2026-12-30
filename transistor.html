@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transistor</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14181f">
+<script>navigator.serviceWorker?.register("sw.js");</script>
+<style>
+  /* ---------- APPEARANCE: change the colours here (same base colours as Ohm's Law) ---------- */
+  :root {
+    --bg: #14181f; --card: #1e242e; --text: #edf0f4; --muted: #a3adba; --line: #3a4453;
+    --IB: #7fd99a; --B: #ff9ecb; --RC: #c9a0ff; --VCC: #ffc94d;
+    --IC: #5cc8ff; --IE: #5fe0cf; --VCE: #ffc94d; --P: #ff8a66;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 24px 16px 40px; max-width: 860px;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0; font-size: 28px; }
+  h2 { margin: 28px 0 0; font-size: 22px; }
+  p { margin: 4px 0 0; color: var(--muted); }
+  sub { font-size: .7em; line-height: 0; }
+  svg { display: block; width: 100%; height: auto; margin: 16px 0 8px; }
+  svg text { fill: var(--color, var(--text)); font: 600 20px system-ui, "Segoe UI", sans-serif; text-anchor: middle; }
+  @media (max-width: 500px) { svg text { font-size: 25px; } svg #tVCC { font-size: 21px; } }
+
+  /* The switch between steady current and signal */
+  #type { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 16px; padding: 4px;
+          background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  #type button { padding: 8px; border: 0; border-radius: 7px; background: none; color: var(--muted);
+                 font: 15px/1.3 system-ui, "Segoe UI", sans-serif; cursor: pointer; }
+  #type b { display: block; font-size: 20px; }
+  #type button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+
+  /* The state: off, amplifying or fully on */
+  #state { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center;
+              color: var(--muted); font-size: 15px; }
+  #state span { padding-top: 6px; border-top: 4px solid var(--line); }
+  #state .now { color: var(--text); font-weight: 600; border-color: var(--color); }
+
+  .grid { display: grid; gap: 12px; margin-top: 16px; }
+  @media (min-width: 680px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .name { flex: 1; font-weight: 600; color: var(--color); }
+  .arrow { width: 1.2em; text-align: center; color: var(--color); }
+  .number {
+    width: 84px; padding: 4px 8px; text-align: right; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    font: 600 18px system-ui, "Segoe UI", sans-serif;
+  }
+  .unit { width: 1.7em; }
+  .answer { font-weight: 600; font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  input[type=range] { width: 100%; height: 32px; margin: 6px 0 0; accent-color: var(--color); }
+  .note { color: var(--muted); font-size: 14px; }
+  .formula { margin-top: 6px; text-align: right; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .formula b { display: block; font-size: 20px; color: var(--color); }
+  .bar { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--color); }
+  #message { min-height: 3em; margin-top: 12px; }
+  #center { padding: 8px 14px; color: var(--text); background: var(--card);
+            border: 1px solid var(--line); border-radius: 6px; font: 15px system-ui, "Segoe UI", sans-serif; cursor: pointer; }
+  [hidden] { display: none !important; }
+  /* ---------- PINNED ANIMATION: narrow screen = top, wide screen = left side ---------- */
+  .scene { background: var(--bg); }
+  .drawing { margin: 8px 0; max-height: 36vh; }
+  @media (max-width: 719px) and (min-height: 500px) {
+    .scene { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 4px 16px 10px;
+             border-bottom: 1px solid var(--line); }
+  }
+  @media (min-width: 720px) {
+    body { max-width: 1240px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+    .scene { position: sticky; top: 0; padding: 8px 0; }
+    .drawing { max-height: max(130px, calc(100vh - 90px)); }
+    .panel .grid { grid-template-columns: 1fr; }
+    #message { min-height: 6em; }   /* fixed space, so the sliders do not jump when the text changes */
+  }
+  @media (min-width: 1000px) { .layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+</style>
+</head>
+<body>
+
+<h1>Transistor</h1>
+<p>A small base current controls a much larger collector current. Drag a slider and see what happens.</p>
+
+<div class="layout">
+<!-- Pinned: the drawing and state stay visible while you change values -->
+<div class="scene">
+<svg class="drawing" viewBox="0 0 640 384" role="img" aria-label="Circuit with an NPN transistor, a collector resistor and a power supply">
+  <!-- The wires. The emitter wire is wider, because it carries both base and collector current -->
+  <g fill="none" stroke="#3a4453" stroke-width="14" stroke-linejoin="round">
+    <path d="M340 340 H80 V190 H270"/>
+    <path d="M340 340 H560 V40 H340 V140"/>
+    <path d="M340 238 V347" stroke-width="24"/>
+  </g>
+  <!-- The resistor RC: the glow shows heat, the opening shows resistance -->
+  <circle id="glowR" cx="340" cy="92" r="46" fill="#ff8a66" style="filter:blur(14px)"/>
+  <rect x="312" y="56" width="56" height="72" rx="8" fill="#1e242e" stroke="#c9a0ff" stroke-width="3"/>
+  <rect id="opening" y="58" height="68" fill="#3a4453"/>
+  <!-- The transistor: the glow shows power, and the collector leg gets thicker with more current -->
+  <circle id="glowT" cx="322" cy="190" r="66" fill="#ff8a66" style="filter:blur(14px)"/>
+  <circle cx="322" cy="190" r="54" fill="#1e242e" stroke="#edf0f4" stroke-width="3"/>
+  <g fill="none" stroke="#3a4453" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M272 190 H306" stroke-width="12"/>
+    <path id="channel" d="M340 140 V150 L308 176 V204 L340 230 V240"/>
+  </g>
+  <path d="M302 160 V220" stroke="#edf0f4" stroke-width="6" stroke-linecap="round"/>
+  <!-- The dots follow the direction of current from + to - -->
+  <path id="dotsC" d="M560 150 V40 H340 V150 L312 175 V203 L346 231 V340 H560 V240" fill="none"
+        stroke="#5cc8ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 20"/>
+  <path id="dotsB" d="M80 231 V190 H308 V206 L334 231 V340 H80 V299" fill="none"
+        stroke="#7fd99a" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 20"/>
+  <!-- The emitter arrow, which shows that this is an NPN transistor -->
+  <path d="M340 262 l-11 -17 h22 Z" fill="#edf0f4"/>
+  <!-- The current source for the base -->
+  <circle cx="80" cy="265" r="34" fill="#1e242e" stroke="#7fd99a" stroke-width="3"/>
+  <path d="M80 284 V250 M70 259 L80 247 L90 259" fill="none" stroke="#7fd99a" stroke-width="3"/>
+  <!-- The power supply -->
+  <rect x="528" y="150" width="64" height="90" rx="6" fill="#1e242e" stroke="#ffc94d" stroke-width="3"/>
+  <rect x="548" y="140" width="24" height="10" fill="#ffc94d"/>
+  <!-- Small graph: the base current over time -->
+  <path d="M135 295 H255" stroke="#3a4453" stroke-width="2"/>
+  <path id="curveIn" fill="none" stroke="#7fd99a" stroke-width="3"/>
+  <circle id="dotIn" r="6" fill="#edf0f4"/>
+  <!-- Small graph: VCE over time, with 0 V at the bottom and VCC at the top -->
+  <path d="M398 305 H514 M398 225 H514" stroke="#3a4453" stroke-width="2"/>
+  <path id="curveOut" fill="none" stroke="#ffc94d" stroke-width="3"/>
+  <circle id="dotOut" r="6" fill="#edf0f4"/>
+  <text id="tIB" x="168" y="168" style="--color:var(--IB)"></text>
+  <text id="tIC" x="222" y="98" style="--color:var(--IC)"></text>
+  <text id="tIE" x="340" y="376" style="--color:var(--IE)"></text>
+  <text id="tRC" x="430" y="98" style="--color:var(--RC)"></text>
+  <text id="tVCE" x="454" y="206" style="--color:var(--VCE)"></text>
+  <text id="tVCC" x="560" y="202"></text>
+</svg>
+
+<div id="state">
+  <span id="off" style="--color:var(--muted)">Off</span>
+  <span id="active" style="--color:var(--IB)">Amplifying</span>
+  <span id="saturation" style="--color:var(--P)">Fully on</span>
+</div>
+</div>
+
+<div class="panel">
+<div id="type" role="group" aria-label="Input type">
+  <button id="DC"><b>Steady</b>Constant base current</button>
+  <button id="AC"><b>Signal</b>Amplify a wave</button>
+</div>
+<p id="explanation"></p>
+<p id="message" role="status"></p>
+
+<div id="signalPart" hidden>
+  <div class="grid">
+    <div class="card" style="--color: var(--IB)">
+      <div class="row">
+        <span class="name">Signal size (i<sub>b</sub>)</span>
+        <input class="number" id="numberSig" inputmode="decimal" aria-label="Signal size in microamps, value">
+        <span class="unit">µA</span>
+      </div>
+      <input type="range" id="slSig" aria-label="Signal size in microamps" step="any">
+      <div class="note" id="sigNote"></div>
+    </div>
+    <div class="card" style="--color: var(--VCE)">
+      <div class="row"><span class="name">Voltage gain (A<sub>v</sub>)</span><span class="answer" id="answerAv"></span></div>
+      <div class="formula"><b>A<sub>v</sub> ≈ −I<sub>C</sub> · R<sub>C</sub> / 25 mV</b><span id="calcAv"></span></div>
+      <div class="note" id="outNote"></div>
+    </div>
+  </div>
+  <p style="margin-top:12px"><button id="center">Centre the output</button></p>
+</div>
+
+<h2>You control</h2>
+<div id="controls" class="grid"></div>
+
+<h2>What happens</h2>
+<div id="results" class="grid"></div>
+</div>
+</div>
+
+<script>
+/* ---------- WHAT YOU CONTROL: change min, max and start values here ---------- */
+const S = {
+  IB:  { name: "Base current (I<sub>B</sub>)",       unit: "µA", min: 0.1, max: 1000,   start: 22,
+         note: "All the way left turns the transistor off." },
+  B:   { name: "Current gain (β)",                   unit: "×",  min: 10,  max: 800,    start: 200,
+         note: "Also called h<sub>FE</sub>. It is built into the transistor." },
+  RC:  { name: "Collector resistor (R<sub>C</sub>)", unit: "Ω",  min: 10,  max: 100000, start: 1000,
+         note: "Turns the changing current into a changing voltage." },
+  VCC: { name: "Supply voltage (V<sub>CC</sub>)",    unit: "V",  min: 1,   max: 45,     start: 9,
+         note: "Sets the limit for how far the output can swing." }
+};
+/* ---------- WHAT HAPPENS: max is only the end of the bar on the card ---------- */
+const OUT = {
+  IC:  { name: "Collector current (I<sub>C</sub>)", min: 1e-6, max: 5 },
+  IE:  { name: "Emitter current (I<sub>E</sub>)",   min: 1e-6, max: 5 },
+  VCE: { name: "Transistor voltage (V<sub>CE</sub>)" },
+  P:   { name: "Heat in transistor (P)",            min: 1e-6, max: 5 }
+};
+const VCE_MIN = 0.2;    // volts left across the transistor when it is fully on
+const VT = 0.025;       // 25 mV: fixed quantity in the voltage gain formula
+const SMALL = { P: 0.5, I: 0.1 };  // approximate limit for a small transistor (BC547): 0.5 W and 100 mA
+
+const v = {};                                   // the values you control, in the units above
+for (const k in S) v[k] = S[k].start;
+let sig = 5;            // signal size in µA at start
+let type = "DC";        // "DC" = steady, "AC" = signal
+
+const el = id => document.getElementById(id);
+const fmt = x => x.toLocaleString("en-GB", {
+  useGrouping: false, maximumFractionDigits: x >= 100 ? 0 : x >= 10 ? 1 : x >= 1 ? 2 : 3
+});
+// Chooses µ, m or nothing before the unit, so the number is easy to read
+const withUnit = (x, e) => x === 0 ? `0 ${e}` : x < 0.9995e-3 ? `${fmt(x * 1e6)} µ${e}`
+  : x < 0.9995 ? `${fmt(x * 1e3)} m${e}` : `${fmt(x)} ${e}`;
+const fmtOhm = r => r >= 1000 ? `${fmt(r / 1000)} kΩ` : `${fmt(r)} Ω`;
+
+/* ---------- THE TRANSISTOR ITSELF ----------
+   IC = β · IB, but never more than RC and VCC let through.   */
+const icMax = () => (v.VCC - VCE_MIN) / v.RC;
+const icAt = ibMicro => Math.min(v.B * ibMicro * 1e-6, icMax());
+function calculate(ibMicro = v.IB) {
+  const IB = ibMicro * 1e-6, IC = icAt(ibMicro), VCE = v.VCC - IC * v.RC;
+  return { IB, IC, IE: IB + IC, VCE, P: VCE * IC };
+}
+const isSaturated = () => v.B * v.IB * 1e-6 >= icMax() * (1 - 1e-9);
+// The base current (µA) at one moment; f goes from 0 to 1 through a cycle
+const ibAt = f => type === "AC" ? Math.max(0, v.IB + sig * Math.sin(2 * Math.PI * f)) : v.IB;
+
+/* ---------- Creates the cards with sliders ---------- */
+const nameText = k => S[k].name.replace(/<[^>]*>/g, "");
+for (const k in S) {
+  const s = S[k];
+  el("controls").insertAdjacentHTML("beforeend", `
+    <div class="card" style="--color: var(--${k})">
+      <div class="row">
+        <span class="name">${s.name}</span>
+        <input class="number" id="number${k}" inputmode="decimal" aria-label="${nameText(k)}, value">
+        <span class="unit">${s.unit}</span>
+      </div>
+      <input type="range" id="sl${k}" aria-label="${nameText(k)}" step="any"
+             min="${Math.log(s.min)}" max="${Math.log(s.max)}">
+      <div class="note">${s.note}</div>
+    </div>`);
+  // The sliders are logarithmic, so both small and large values are easy to hit
+  el("sl" + k).addEventListener("input", e => {
+    const atMin = +e.target.value <= Math.log(s.min) + 1e-6;
+    change(k, k === "IB" && atMin ? 0 : Math.exp(+e.target.value));
+  });
+  el("number" + k).addEventListener("change", e => {
+    const x = parseFloat(e.target.value.replace(",", "."));
+    if (k === "IB" && x === 0) change(k, 0);
+    else if (x > 0) change(k, Math.min(s.max, Math.max(s.min, x)));
+    else draw();
+  });
+}
+
+/* ---------- Creates the cards with results ---------- */
+for (const k in OUT) el("results").insertAdjacentHTML("beforeend", `
+  <div class="card" style="--color: var(--${k})">
+    <div class="row">
+      <span class="name">${OUT[k].name}</span>
+      <span class="arrow" id="arrow${k}"></span>
+      <span class="answer" id="answer${k}"></span>
+    </div>
+    <div class="bar"><i id="bar${k}"></i></div>
+    <div class="formula"><b id="formula${k}"></b><span id="calc${k}"></span></div>
+  </div>`);
+
+/* ---------- Changes a value and shows with arrows what went up and down ---------- */
+function change(k, newValue) {
+  const before = calculate();
+  v[k] = newValue;
+  const now = calculate();
+  for (const a in OUT) {
+    const d = now[a] - before[a], limit = 1e-9 * Math.max(now[a], before[a]);
+    el("arrow" + a).textContent = d > limit ? "▲" : d < -limit ? "▼" : "";
+  }
+  draw();
+}
+
+/* ---------- The signal ---------- */
+const SIG = { min: 0.1, max: 1000 };
+el("slSig").min = Math.log(SIG.min);
+el("slSig").max = Math.log(SIG.max);
+el("slSig").addEventListener("input", e => { sig = Math.exp(+e.target.value); draw(); });
+el("numberSig").addEventListener("change", e => {
+  const x = parseFloat(e.target.value.replace(",", "."));
+  if (x > 0) sig = Math.min(SIG.max, Math.max(SIG.min, x));
+  draw();
+});
+// Finds the base current that puts VCE midway between the extremes
+const ibMid = () => icMax() / 2 / v.B * 1e6;
+el("center").addEventListener("click", () =>
+  change("IB", Math.min(S.IB.max, Math.max(S.IB.min, ibMid()))));
+for (const t of ["DC", "AC"]) el(t).addEventListener("click", () => { type = t; draw(); });
+
+/* ---------- Updates everything on screen ---------- */
+function draw() {
+  const r = calculate(), ac = type === "AC", off = v.IB === 0, saturated = !off && isSaturated();
+
+  for (const k in S) {
+    el("sl" + k).value = Math.log(Math.max(v[k], S[k].min));
+    el("number" + k).value = fmt(v[k]);
+  }
+
+  // The result cards
+  const ma = x => withUnit(x, "A");
+  el("answerIC").textContent = ma(r.IC);
+  el("answerIE").textContent = ma(r.IE);
+  el("answerVCE").textContent = withUnit(r.VCE, "V");
+  el("answerP").textContent = withUnit(r.P, "W");
+  el("formulaIC").innerHTML = saturated ? "I<sub>C</sub> = (V<sub>CC</sub> − 0.2 V) / R<sub>C</sub>" : "I<sub>C</sub> = β · I<sub>B</sub>";
+  el("calcIC").textContent = `${ma(r.IC)} = ` + (saturated ? `(${fmt(v.VCC)} − 0.2) V / ${fmtOhm(v.RC)}` : `${fmt(v.B)} · ${ma(r.IB)}`);
+  el("formulaIE").innerHTML = "I<sub>E</sub> = I<sub>B</sub> + I<sub>C</sub>";
+  el("calcIE").textContent = `${ma(r.IE)} = ${ma(r.IB)} + ${ma(r.IC)}`;
+  el("formulaVCE").innerHTML = "V<sub>CE</sub> = V<sub>CC</sub> − I<sub>C</sub> · R<sub>C</sub>";
+  el("calcVCE").textContent = `${withUnit(r.VCE, "V")} = ${fmt(v.VCC)} V − ${ma(r.IC)} · ${fmtOhm(v.RC)}`;
+  el("formulaP").innerHTML = "P = V<sub>CE</sub> · I<sub>C</sub>";
+  el("calcP").textContent = `${withUnit(r.P, "W")} = ${withUnit(r.VCE, "V")} · ${ma(r.IC)}`;
+  const fraction = (x, min, max) => x <= min ? 0 : Math.min(1, Math.log(x / min) / Math.log(max / min)); // 0 to 1
+  for (const k of ["IC", "IE", "P"]) el("bar" + k).style.width = 100 * fraction(r[k], OUT[k].min, OUT[k].max) + "%";
+  el("barVCE").style.width = 100 * r.VCE / v.VCC + "%";
+
+  // The drawing
+  el("tIB").textContent = `IB ${ma(r.IB)}`;
+  el("tIC").textContent = `IC ${ma(r.IC)}`;
+  el("tIE").textContent = `IE ${ma(r.IE)}`;
+  el("tVCE").textContent = `VCE ${withUnit(r.VCE, "V")}`;
+  el("tRC").textContent = fmtOhm(v.RC);
+  el("tVCC").textContent = `${fmt(v.VCC)} V`;
+  const width = 44 - 36 * fraction(v.RC, S.RC.min, S.RC.max);
+  el("opening").setAttribute("width", width);
+  el("opening").setAttribute("x", 340 - width / 2);
+  el("channel").setAttribute("stroke-width", 6 + 16 * fraction(r.IC, 1e-6, 5));
+  el("glowT").setAttribute("opacity", fraction(r.P, 1e-3, 2));
+  el("glowR").setAttribute("opacity", fraction(r.IC ** 2 * v.RC, 1e-3, 20));
+
+  // The state and the explanation
+  el("off").classList.toggle("now", off);
+  el("active").classList.toggle("now", !off && !saturated);
+  el("saturation").classList.toggle("now", saturated);
+  const hot = r.P > SMALL.P || r.IC > SMALL.I;
+  let text = off ? "No base current, so almost no collector current. The transistor is an open switch."
+    : saturated ? "Saturated: the resistor and supply set the limit now. More base current gives no more collector current. The transistor is a closed switch."
+    : `Each part of base current lets ${fmt(v.B)} parts through the collector.`;
+
+  // The signal part
+  const peak = ibAt(0.25), bottom = ibAt(0.75);
+  const clipOff = ac && v.IB < sig - 1e-9, clipOn = ac && v.B * peak * 1e-6 > icMax() * (1 + 1e-9);
+  if (ac && !off && !saturated) text = clipOff && clipOn ? "Clipping at both ends: the signal is too large. Make it smaller."
+    : clipOn ? "Clipping at the bottom: the transistor is fully on at the peaks. Lower the base current or the signal."
+    : clipOff ? "Clipping at the top: the transistor turns off in the dips. Raise the base current or lower the signal."
+    : "Clean: the output has the same shape as the input, larger and upside down.";
+  if (hot) text += " Too much for a small transistor such as the BC547 (about 0.5 W and 100 mA).";
+  el("message").textContent = text;
+
+  el("signalPart").hidden = !ac;
+  el("slSig").value = Math.log(sig);
+  el("numberSig").value = fmt(sig);
+  const works = !off && !saturated;
+  el("sigNote").textContent = off ? "The base current swings up from zero."
+    : sig <= v.IB / 2 ? `About ±${withUnit(sig / v.IB * VT, "V")} at the base.`
+    : "Large compared with the base current.";
+  el("answerAv").textContent = works ? `−${fmt(r.IC * v.RC / VT)}×` : "–";
+  el("calcAv").textContent = works ? `−${ma(r.IC)} · ${fmtOhm(v.RC)} / 25 mV` : "Only works while amplifying";
+  const outLow = calculate(peak).VCE, outHigh = calculate(bottom).VCE;
+  el("outNote").textContent = `Output swings from ${withUnit(outLow, "V")} to ${withUnit(outHigh, "V")}. The gain formula is for small signals.`;
+
+  el("DC").setAttribute("aria-pressed", !ac);
+  el("AC").setAttribute("aria-pressed", ac);
+  el("explanation").textContent = ac
+    ? "A small wave rides on top of the base current. Green is the input, yellow is the output. Values are for the resting point between swings."
+    : "Green dots are base current, blue dots are collector current. Both leave through the emitter.";
+
+  let input = "", output = "";
+  for (let i = 0; i <= 80; i++) {
+    const f = i / 80, m = i ? "L" : "M";
+    input += `${m}${135 + 120 * f} ${yIn(f)}`;
+    output += `${m}${398 + 116 * f} ${yOut(f)}`;
+  }
+  el("curveIn").setAttribute("d", input);
+  el("curveOut").setAttribute("d", output);
+  placeDots();
+}
+
+/* ---------- Motion: more current gives higher speed ----------
+   Both sets of dots use the same logarithmic scale, so the base is always slowest. */
+const PERIOD = 3;       // seconds per cycle on screen
+let posB = 0, posC = 0, previous = 0, phase = 0;
+
+const yIn = f => 295 - 70 * ibAt(f) / (2 * Math.max(v.IB, type === "AC" ? sig : 0, 0.1));
+const yOut = f => 305 - 80 * calculate(ibAt(f)).VCE / v.VCC;
+function placeDots() {
+  el("dotIn").setAttribute("cx", 135 + 120 * phase);
+  el("dotIn").setAttribute("cy", yIn(phase));
+  el("dotOut").setAttribute("cx", 398 + 116 * phase);
+  el("dotOut").setAttribute("cy", yOut(phase));
+  const r = calculate(ibAt(phase));
+  el("dotsB").style.opacity = r.IB > 0 ? 1 : 0;
+  el("dotsC").style.opacity = r.IC > 0 ? 1 : 0;
+}
+const speed = i => i < 1e-7 ? 0 : 5 + 135 * Math.log(i / 1e-7) / Math.log(5 / 1e-7);
+function animate(t) {
+  const dt = Math.min(t - previous, 50) / 1000;
+  previous = t;
+  phase = (phase + dt / PERIOD) % 1;
+  const r = calculate(ibAt(phase));
+  posB = (posB + speed(r.IB) * dt) % 20;
+  posC = (posC + speed(r.IC) * dt) % 20;
+  el("dotsB").setAttribute("stroke-dashoffset", -posB);
+  el("dotsC").setAttribute("stroke-dashoffset", -posC);
+  placeDots();
+  requestAnimationFrame(animate);
+}
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(animate);
+
+draw();
+</script>
+</body>
+</html>

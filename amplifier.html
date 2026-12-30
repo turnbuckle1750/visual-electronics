@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amplifier</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14181f">
+<script>navigator.serviceWorker?.register("sw.js");</script>
+<style>
+  /* ---------- APPEARANCE: change the colours here (same base colours as Ohm's Law) ---------- */
+  :root {
+    --bg: #14181f; --card: #1e242e; --text: #edf0f4; --muted: #a3adba; --line: #3a4453;
+    --IQ: #ffb35c; --VIN: #7fd99a; --VS: #ffc94d; --RL: #c9a0ff;
+    --up: #5cc8ff; --down: #ff9ecb;
+    --POUT: #5fe0cf; --HEAT: #ff8a66; --ETA: #7fd99a; --THD: #ffc94d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 24px 16px 40px; max-width: 860px;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0; font-size: 28px; }
+  h2 { margin: 28px 0 0; font-size: 22px; }
+  p { margin: 4px 0 0; color: var(--muted); }
+  sub { font-size: .7em; line-height: 0; }
+  svg { display: block; width: 100%; height: auto; margin: 16px 0 8px; }
+  svg text { fill: var(--color, var(--text)); font: 600 20px system-ui, "Segoe UI", sans-serif; text-anchor: middle; }
+  @media (max-width: 500px) { svg text { font-size: 25px; } svg .small { font-size: 21px; } }
+
+  /* The button rows: class and sound */
+  .choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 16px; padding: 4px;
+          background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .choice button { padding: 8px; border: 0; border-radius: 7px; background: none; color: var(--muted);
+                 font: 15px/1.3 system-ui, "Segoe UI", sans-serif; cursor: pointer; }
+  .choice b { display: block; font-size: 20px; }
+  .choice button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+
+  .grid { display: grid; gap: 12px; margin-top: 16px; }
+  @media (min-width: 680px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .name { flex: 1; font-weight: 600; color: var(--color); }
+  .arrow { width: 1.2em; text-align: center; color: var(--color); }
+  .number {
+    width: 84px; padding: 4px 8px; text-align: right; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    font: 600 18px system-ui, "Segoe UI", sans-serif;
+  }
+  .unit { width: 1.7em; }
+  .answer { font-weight: 600; font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  input[type=range] { width: 100%; height: 32px; margin: 6px 0 0; accent-color: var(--color); }
+  .note { color: var(--muted); font-size: 14px; }
+  .formula { margin-top: 6px; text-align: right; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .formula b { display: block; font-size: 20px; color: var(--color); }
+  .bar { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--color); }
+  #message { min-height: 3em; margin-top: 12px; }
+  [hidden] { display: none !important; }
+  .graph svg { margin: 8px 0 0; }
+  .graph .note b { font-weight: 600; }
+  #sound { margin-top: 12px; }
+  .soundrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 12px; }
+  .soundrow label { display: flex; align-items: center; gap: 8px; }
+  .soundrow input[type=range] { width: 160px; margin: 0; accent-color: var(--text); }
+  .soundrow input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--VIN); }
+  /* ---------- PINNED ANIMATION: narrow screen = top, wide screen = left side ---------- */
+  .scene { background: var(--bg); }
+  .drawing { margin: 8px 0; max-height: 26vh; }
+  .graphs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .graphs .card { padding: 8px 10px; }
+  .graphs .note { line-height: 1.3; }
+  .graphs svg { max-height: 14vh; margin-top: 4px; }
+  @media (max-width: 719px) and (min-height: 500px) {
+    .scene { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 4px 16px 10px;
+             border-bottom: 1px solid var(--line); }
+  }
+  @media (min-width: 720px) {
+    body { max-width: 1240px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+    .scene { position: sticky; top: 0; padding: 8px 0; }
+    .drawing { max-height: max(130px, calc(100vh - 260px)); }
+    .graphs svg { max-height: 150px; }
+    .panel .grid { grid-template-columns: 1fr; }
+    #message { min-height: 6em; }   /* fixed space, so the sliders do not jump when the text changes */
+  }
+  @media (min-width: 1000px) { .layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+</style>
+</head>
+<body>
+
+<h1>Amplifier</h1>
+<p>Two transistors share the wave: one pushes the speaker, the other pulls. The idle current decides the class.</p>
+
+<div class="layout">
+<!-- Pinned: the drawing and graphs stay visible while you change values -->
+<div class="scene">
+<svg class="drawing" viewBox="0 0 640 420" role="img" aria-label="Push-pull output stage with two transistors, two supplies and a speaker">
+  <!-- The wires -->
+  <g fill="none" stroke="#3a4453" stroke-width="14" stroke-linejoin="round">
+    <path d="M300 80 V40 H560 V380 H300 V340"/>
+    <path d="M300 160 V260 M300 210 H560"/>
+    <path d="M70 210 H190 M245 120 H190 V300 H245" stroke-width="8"/>
+  </g>
+  <!-- The input voltage: the wire and source light up in time with the signal -->
+  <path id="signal" d="M70 210 H190 M245 120 H190 V300 H245" fill="none" stroke="#7fd99a" stroke-width="8" stroke-linejoin="round" opacity="0"/>
+  <circle id="glowIn" cx="60" cy="210" r="46" fill="#7fd99a" opacity="0" style="filter:blur(12px)"/>
+  <!-- The transistors: the glow follows the current through each of them -->
+  <circle id="glowP" cx="286" cy="120" r="56" fill="#5cc8ff" style="filter:blur(14px)"/>
+  <circle id="glowN" cx="286" cy="300" r="56" fill="#ff9ecb" style="filter:blur(14px)"/>
+  <g fill="#1e242e" stroke-width="3">
+    <circle cx="286" cy="120" r="44" stroke="#5cc8ff"/>
+    <circle cx="286" cy="300" r="44" stroke="#ff9ecb"/>
+  </g>
+  <g fill="none" stroke="#3a4453" stroke-width="12" stroke-linejoin="round">
+    <path d="M300 72 V86 L274 110 V130 L300 154 V168"/>
+    <path d="M300 252 V266 L274 290 V310 L300 334 V348"/>
+    <path d="M242 120 H270 M242 300 H270" stroke-width="8"/>
+  </g>
+  <path d="M268 96 V144 M268 276 V324" stroke="#edf0f4" stroke-width="6" stroke-linecap="round"/>
+  <!-- The dots: blue through the upper transistor, pink through the lower, yellow through the speaker -->
+  <g fill="none" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 20">
+    <path id="dotsP" stroke="#5cc8ff" d="M560 205 V160 M560 90 V40 H300 V86 L276 110 V130 L300 154 V204"/>
+    <path id="dotsN" stroke="#ff9ecb" d="M300 216 V266 L276 290 V310 L300 334 V380 H560 V330 M560 260 V216"/>
+    <path id="dotsL" stroke="#ffc94d" d="M306 210 H554"/>
+  </g>
+  <!-- The emitter arrows: NPN at the top, PNP at the bottom -->
+  <path d="M300 184 l-9 -14 h18 Z M300 252 l-9 -14 h18 Z" fill="#edf0f4"/>
+  <!-- The input -->
+  <circle cx="60" cy="210" r="36" fill="#1e242e" stroke="#7fd99a" stroke-width="3"/>
+  <path id="sine" fill="none" stroke="#7fd99a" stroke-width="3"/>
+  <circle id="dotIn" r="5" fill="#edf0f4"/>
+  <!-- The speaker: the cone moves with the output -->
+  <rect x="404" y="188" width="24" height="44" rx="4" fill="#1e242e" stroke="#c9a0ff" stroke-width="3"/>
+  <path id="cone" d="M428 194 L456 168 V252 L428 226 Z" fill="#1e242e" stroke="#c9a0ff" stroke-width="3" stroke-linejoin="round"/>
+  <!-- The two supplies -->
+  <g fill="#1e242e" stroke="#ffc94d" stroke-width="3">
+    <rect x="524" y="90" width="72" height="70" rx="6"/><rect x="524" y="260" width="72" height="70" rx="6"/>
+  </g>
+  <path d="M548 80 h24 v10 h-24 Z M548 250 h24 v10 h-24 Z" fill="#ffc94d"/>
+  <text class="small" id="tVplus" x="560" y="132"></text>
+  <text class="small" id="tVminus" x="560" y="302"></text>
+  <text id="tP" x="410" y="128" style="--color:var(--up)"></text>
+  <text id="tN" x="410" y="308" style="--color:var(--down)"></text>
+  <text id="tIn" x="80" y="160" style="--color:var(--VIN)"></text>
+  <text id="tIQ" x="100" y="300" style="--color:var(--IQ)"></text>
+</svg>
+
+<div class="graphs">
+  <div class="card graph">
+    <div class="note"><b style="color:var(--VIN)">Input <span id="gIn"></span></b> and <b style="color:var(--VS)">output <span id="gOut"></span></b></div>
+    <svg viewBox="0 0 320 170" role="img" aria-label="Input and output voltage over one cycle">
+      <path d="M0 85 H320" stroke="#3a4453" stroke-width="2"/>
+      <path id="ceiling" stroke="#ff8a66" stroke-width="2" stroke-dasharray="4 6"/>
+      <path id="curveOut" fill="none" stroke="#ffc94d" stroke-width="4"/>
+      <path id="curveIn" fill="none" stroke="#7fd99a" stroke-width="2.5" stroke-dasharray="7 7"/>
+      <circle id="dotOut" r="6" fill="#edf0f4"/>
+    </svg>
+  </div>
+  <div class="card graph">
+    <div class="note">Current: <b style="color:var(--up)">upper</b> and <b style="color:var(--down)">lower</b> transistor</div>
+    <svg viewBox="0 0 320 170" role="img" aria-label="Current in each transistor over one cycle">
+      <path d="M0 158 H320" stroke="#3a4453" stroke-width="2"/>
+      <path id="curveP" fill="none" stroke="#5cc8ff" stroke-width="3"/>
+      <path id="curveN" fill="none" stroke="#ff9ecb" stroke-width="3"/>
+      <circle id="dotP" r="6" fill="#5cc8ff"/><circle id="dotN" r="6" fill="#ff9ecb"/>
+    </svg>
+  </div>
+</div>
+
+</div>
+
+<div class="panel">
+<div id="classes" class="choice" role="group" aria-label="Amplifier class">
+  <button id="classB"><b>Class B</b>No idle current</button>
+  <button id="classAB"><b>Class AB</b>A little</button>
+  <button id="classA"><b>Class A</b>A lot</button>
+</div>
+<p id="message" role="status"></p>
+
+<h2>Listen</h2>
+<div id="sound" class="choice" role="group" aria-label="Sound">
+  <button id="sound-off"><b>Off</b>Silent</button>
+  <button id="sound-tone"><b>Tone</b>220 Hz sine</button>
+  <button id="sound-drums"><b>Drums</b>Short loop</button>
+</div>
+<div class="soundrow">
+  <label>Volume <input type="range" id="volume" min="0" max="1" step="0.01" value="0.3"></label>
+  <label><input type="checkbox" id="clean"> Hear the input instead</label>
+</div>
+<p class="note">Loudness is evened out, so you hear the change in sound rather than in level.</p>
+
+<h2>You control</h2>
+<div id="controls" class="grid"></div>
+
+<h2>What happens</h2>
+<div id="results" class="grid"></div>
+</div>
+</div>
+
+<script>
+/* ---------- WHAT YOU CONTROL: change min, max and start values here ---------- */
+const S = {
+  IQ:  { name: "Idle current (I<sub>Q</sub>)",      unit: "mA", min: 0.1, max: 5000, start: 0,
+         note: "Flows through both transistors even in silence." },
+  VIN: { name: "Input level (peak)",                unit: "V",  min: 0.5, max: 50,   start: 4,
+         note: "Turn it up until the tops are cut off." },
+  VS:  { name: "Supply voltage (±V<sub>S</sub>)",   unit: "V",  min: 5,   max: 40,   start: 20,
+         note: "The output can never go beyond this." },
+  RL:  { name: "Speaker (R<sub>L</sub>)",           unit: "Ω",  min: 4,   max: 16,   start: 8,
+         note: "Lower resistance draws more current." }
+};
+/* ---------- WHAT HAPPENS ---------- */
+const OUT = {
+  POUT:   { name: "Power to speaker",  formula: "P = V<sub>rms</sub><sup>2</sup> / R<sub>L</sub>" },
+  HEAT: { name: "Heat in transistors", formula: "P<sub>heat</sub> = P<sub>supply</sub> − P<sub>speaker</sub>" },
+  ETA:   { name: "Efficiency",        formula: "η = P<sub>speaker</sub> / P<sub>supply</sub>" },
+  THD:   { name: "Distortion (THD)",  formula: "Added tones / original tone" }
+};
+const VT = 0.025;        // 25 mV, as in the transistor app
+const LEAK = 1e-12;      // tiny current (A) that gives class B a notch of about ±0.6 V
+const LOSS = 1;           // volts lost before the output reaches the supply
+const AB_START = 30;     // mA when you press Class AB
+const B_LIMIT = 1;      // below this many mA it counts as class B
+const N = 360;           // points in one cycle
+
+const v = {};
+for (const k in S) v[k] = S[k].start;
+const el = id => document.getElementById(id);
+const fmt = x => x.toLocaleString("en-GB", {
+  useGrouping: false, maximumFractionDigits: x >= 100 ? 0 : x >= 10 ? 1 : x >= 1 ? 2 : 3
+});
+const withUnit = (x, e) => x < 0.5e-6 ? `0 ${e}` : x < 0.9995e-3 ? `${fmt(x * 1e6)} µ${e}`
+  : x < 0.9995 ? `${fmt(x * 1e3)} m${e}` : `${fmt(x)} ${e}`;
+const fmtP = x => x < 0.0005 ? "0 W" : withUnit(x, "W");
+
+/* ---------- THE AMPLIFIER ITSELF ----------
+   The input must cover both the output and what the transistors need to open:
+     input = output + VT · asinh(output / (2 · IQ · RL))
+   With a small idle current the final term becomes large near zero. That is the notch.
+   The equation cannot be solved directly, so we find the answer by bisection. */
+const iq = () => Math.max(v.IQ / 1000, LEAK);
+const ceilingV = () => v.VS - LOSS;
+function outputAt(input) {
+  const x = Math.abs(input), n = 2 * iq() * v.RL;
+  let low = 0, high = x;
+  for (let i = 0; i < 40; i++) {
+    const m = (low + high) / 2;
+    if (m + VT * Math.asinh(m / n) > x) high = m; else low = m;
+  }
+  return Math.sign(input) * Math.min(low, ceilingV());
+}
+// The current in the upper (P) and lower (N) transistor. The difference goes to the speaker.
+function currents(output) {
+  const iL = output / v.RL, q = iq();
+  const large = Math.abs(iL) / 2 + Math.hypot(iL / 2, q), small = q * q / large;
+  return iL >= 0 ? { iL, P: large, N: small } : { iL, P: small, N: large };
+}
+
+/* ---------- Calculates one full cycle ---------- */
+let wave = [], res = {};
+function calculate() {
+  wave = [];
+  let supply = 0, square = 0, a = 0, b = 0;
+  for (let i = 0; i < N; i++) {
+    const w = 2 * Math.PI * i / N, input = v.VIN * Math.sin(w), output = outputAt(input), s = currents(output);
+    wave.push({ input, output, ...s });
+    supply += v.VS * (s.P + s.N) / N;
+    square += output * output / N;
+    a += 2 * output * Math.sin(w) / N;
+    b += 2 * output * Math.cos(w) / N;
+  }
+  const fundamental = (a * a + b * b) / 2;       // the original tone; the rest is distortion
+  const POUT = square / v.RL;
+  return { POUT, supply, HEAT: Math.max(0, supply - POUT), rms: Math.sqrt(square),
+           ETA: supply > 1e-9 ? POUT / supply : 0,
+           THD: fundamental > 1e-12 ? Math.sqrt(Math.max(0, square - fundamental) / fundamental) : 0 };
+}
+const isClipping = () => wave[N / 4].output >= ceilingV() - 1e-6;
+const peakCurrent = () => wave[N / 4].iL;
+// Class A: the idle current is at least half the peak current, so neither of them turns off
+const ampClass = () => v.IQ < B_LIMIT ? "B" : v.IQ / 1000 >= peakCurrent() / 2 ? "A" : "AB";
+
+/* ---------- Creates the cards ---------- */
+const nameText = k => S[k].name.replace(/<[^>]*>/g, "");
+for (const k in S) {
+  const s = S[k];
+  el("controls").insertAdjacentHTML("beforeend", `
+    <div class="card" style="--color: var(--${k})">
+      <div class="row">
+        <span class="name">${s.name}</span>
+        <input class="number" id="number${k}" inputmode="decimal" aria-label="${nameText(k)}, value">
+        <span class="unit">${s.unit}</span>
+      </div>
+      <input type="range" id="sl${k}" aria-label="${nameText(k)}" step="any"
+             min="${Math.log(s.min)}" max="${Math.log(s.max)}">
+      <div class="note">${s.note}</div>
+    </div>`);
+  // The sliders are logarithmic, so both small and large values are easy to hit
+  el("sl" + k).addEventListener("input", e => {
+    const atMin = +e.target.value <= Math.log(s.min) + 1e-6;
+    change(k, k === "IQ" && atMin ? 0 : Math.exp(+e.target.value));
+  });
+  el("number" + k).addEventListener("change", e => {
+    const x = parseFloat(e.target.value.replace(",", "."));
+    if (k === "IQ" && x === 0) change(k, 0);
+    else if (x > 0) change(k, Math.min(s.max, Math.max(s.min, x)));
+    else draw();
+  });
+}
+for (const k in OUT) el("results").insertAdjacentHTML("beforeend", `
+  <div class="card" style="--color: var(--${k})">
+    <div class="row">
+      <span class="name">${OUT[k].name}</span>
+      <span class="arrow" id="arrow${k}"></span>
+      <span class="answer" id="answer${k}"></span>
+    </div>
+    <div class="bar"><i id="bar${k}"></i></div>
+    <div class="formula"><b>${OUT[k].formula}</b><span id="calc${k}"></span></div>
+  </div>`);
+
+/* ---------- Changes a value and shows with arrows what went up and down ---------- */
+function change(k, newValue) {
+  const before = res;
+  v[k] = newValue;
+  res = calculate();
+  for (const a in OUT) {
+    const d = res[a] - before[a], limit = 1e-6 * Math.max(res[a], before[a]);
+    el("arrow" + a).textContent = d > limit ? "▲" : d < -limit ? "▼" : "";
+  }
+  draw();
+  updateSound();
+}
+el("classB").addEventListener("click", () => change("IQ", 0));
+// The current at the top of the wave (mA) when the amplifier follows the input
+const wantedPeak = () => Math.min(v.VIN, ceilingV()) / v.RL * 1000;
+// If the peak current is so small that AB_START already gives class A, a lower idle current is chosen
+el("classAB").addEventListener("click", () => change("IQ", Math.max(B_LIMIT, Math.min(AB_START, wantedPeak() / 4))));
+// Half the peak current, plus 2 % extra
+el("classA").addEventListener("click", () =>
+  change("IQ", Math.min(S.IQ.max, wantedPeak() / 2 * 1.02)));
+
+/* ---------- Updates everything on screen ---------- */
+let scaleV = 1, scaleI = 1;
+const yV = u => 85 - 75 * u / scaleV;
+const yI = i => 158 - 146 * i / scaleI;
+function draw() {
+  for (const k in S) {
+    el("sl" + k).value = Math.log(Math.max(v[k], S[k].min));
+    el("number" + k).value = fmt(v[k]);
+  }
+  const k = ampClass(), clipping = isClipping();
+  for (const a of ["B", "AB", "A"]) el("class" + a).setAttribute("aria-pressed", a === k);
+
+  let text = {
+    B: "Each transistor takes one half of the wave. Near zero neither is open, and that leaves a notch.",
+    AB: "Both are slightly open near zero, so the notch almost disappears.",
+    A: "Both conduct all the time, so there is no notch. The price is heat, even in silence."
+  }[k];
+  if (wave[N / 4].output < 0.1 * v.VIN) text = "The input is too weak to open either transistor, so almost nothing reaches the speaker. Add some idle current.";
+  if (clipping) text += " Clipping: the output has hit the supply. Lower the input or raise the supply.";
+  el("message").textContent = text;
+
+  // The result cards
+  const pct = x => `${fmt(100 * x)} %`;
+  el("answerPOUT").textContent = fmtP(res.POUT);
+  el("answerHEAT").textContent = fmtP(res.HEAT);
+  el("answerETA").textContent = pct(res.ETA);
+  el("answerTHD").textContent = pct(res.THD);
+  el("calcPOUT").textContent = `${fmtP(res.POUT)} = (${fmt(res.rms)} V)² / ${fmt(v.RL)} Ω`;
+  el("calcHEAT").textContent = `${fmtP(res.HEAT)} = ${fmtP(res.supply)} − ${fmtP(res.POUT)}`;
+  el("calcETA").textContent = `${pct(res.ETA)} = ${fmtP(res.POUT)} / ${fmtP(res.supply)}`;
+  el("calcTHD").textContent = clipping ? "Mostly from clipping" : k === "B" ? "Mostly from the notch" : "What the amplifier adds to the wave";
+  const logPct = (x, min, max) => 100 * Math.max(0, Math.min(1, Math.log(x / min) / Math.log(max / min))) + "%";
+  el("barPOUT").style.width = logPct(res.POUT, 0.01, 200);
+  el("barHEAT").style.width = logPct(res.HEAT, 0.01, 400);
+  el("barETA").style.width = 100 * res.ETA + "%";
+  el("barTHD").style.width = logPct(res.THD, 0.0001, 0.5);
+
+  // The drawing
+  el("tVplus").textContent = `+${fmt(v.VS)} V`;
+  el("tVminus").textContent = `−${fmt(v.VS)} V`;
+  el("tIn").textContent = `±${fmt(v.VIN)} V`;
+  el("tIQ").textContent = `IQ ${withUnit(v.IQ / 1000, "A")}`;
+
+  // The graphs
+  // The scale grows more slowly than the input: the wave gets visibly taller as you turn it up,
+  // but the notch can still be seen at low levels
+  scaleV = 1.05 * S.VIN.max * (v.VIN / S.VIN.max) ** 0.7;
+  el("gIn").textContent = `±${fmt(v.VIN)} V`;
+  el("gOut").textContent = `±${fmt(wave[N / 4].output)} V`;
+  const c = 2 * sineHeight();
+  el("sine").setAttribute("d", `M42 210 q9 ${-c} 18 0 q9 ${c} 18 0`);
+  scaleI = Math.max(...wave.map(b => b.P), 1e-3);
+  const line = f => { let d = ""; for (let i = 0; i <= N; i += 2) d += `${i ? "L" : "M"}${320 * i / N} ${f(wave[i % N]).toFixed(2)}`; return d; };
+  el("curveIn").setAttribute("d", line(b => yV(b.input)));
+  el("curveOut").setAttribute("d", line(b => yV(b.output)));
+  el("curveP").setAttribute("d", line(b => yI(b.P)));
+  el("curveN").setAttribute("d", line(b => yI(b.N)));
+  el("ceiling").setAttribute("d", ceilingV() < scaleV ? `M0 ${yV(ceilingV())} H320 M0 ${yV(-ceilingV())} H320` : "");
+  place();
+}
+
+/* ---------- Motion: more current gives higher speed ---------- */
+const PERIOD = 4;       // seconds per cycle on screen; real music is much faster
+const pos = { P: 0, N: 0, iL: 0 };
+let previous = 0, phase = 0.12;
+const speed = i => i < 1e-3 ? 0 : 10 + 120 * Math.log(i / 1e-3) / Math.log(1e4);
+const sineHeight = () => 2 + 24 * v.VIN / scaleV;   // the wave inside the input source
+function place() {
+  const b = wave[Math.floor(phase * N) % N], x = 320 * phase;
+  for (const [id, y] of [["dotOut", yV(b.output)], ["dotP", yI(b.P)], ["dotN", yI(b.N)]]) {
+    el(id).setAttribute("cx", x);
+    el(id).setAttribute("cy", y);
+  }
+  const h = 2 * phase % 1, level = Math.abs(b.input) / scaleV;
+  el("dotIn").setAttribute("cx", 42 + 36 * phase);
+  el("dotIn").setAttribute("cy", 210 - (phase < 0.5 ? 1 : -1) * 4 * sineHeight() * h * (1 - h));
+  el("signal").setAttribute("opacity", level);
+  el("glowIn").setAttribute("opacity", level * 0.8);
+  el("glowP").setAttribute("opacity", Math.sqrt(b.P / scaleI) * 0.8);
+  el("glowN").setAttribute("opacity", Math.sqrt(b.N / scaleI) * 0.8);
+  el("dotsP").style.opacity = b.P < 1e-3 ? 0 : 1;
+  el("dotsN").style.opacity = b.N < 1e-3 ? 0 : 1;
+  el("dotsL").style.opacity = Math.abs(b.iL) < 1e-3 ? 0 : 1;
+  el("tP").textContent = withUnit(b.P < 1e-5 ? 0 : b.P, "A");
+  el("tN").textContent = withUnit(b.N < 1e-5 ? 0 : b.N, "A");
+  el("cone").setAttribute("transform", `translate(${10 * b.output / v.VS} 0)`);
+  return b;
+}
+function animate(t) {
+  const dt = Math.min(t - previous, 50) / 1000;
+  previous = t;
+  phase = (phase + dt / PERIOD) % 1;
+  const b = place();
+  for (const [k, id] of [["P", "dotsP"], ["N", "dotsN"], ["iL", "dotsL"]]) {
+    pos[k] = (pos[k] + Math.sign(b[k]) * speed(Math.abs(b[k])) * dt) % 20;
+    el(id).setAttribute("stroke-dashoffset", -pos[k]);
+  }
+  requestAnimationFrame(animate);
+}
+
+/* ---------- SOUND ----------
+   source -> shaper (same curve as the amplifier above) -> volume -> speaker */
+let ctx, volume, source, inputNode, shaper, sound = "off", pending = false;
+const POINTS = 4097;
+function makeCurve() {
+  const curve = new Float32Array(POINTS);
+  const peak = Math.max(outputAt(v.VIN), v.VIN * 0.1);   // evens out the loudness
+  for (let i = 0; i < POINTS; i++) {
+    const x = 2 * i / (POINTS - 1) - 1;
+    curve[i] = el("clean").checked ? x : outputAt(x * v.VIN) / peak;
+  }
+  return curve;
+}
+// Switches to a new curve with a short crossfade, so it does not click while you drag
+function swapShaper() {
+  pending = false;
+  if (!source) return;
+  const now = ctx.currentTime, node = ctx.createWaveShaper(), level = ctx.createGain();
+  node.curve = makeCurve();
+  node.oversample = "4x";
+  level.gain.setValueAtTime(0, now);
+  level.gain.linearRampToValueAtTime(1, now + 0.03);
+  inputNode.connect(node).connect(level).connect(volume);
+  if (shaper) {
+    const old = shaper;
+    old.level.gain.cancelScheduledValues(now);
+    old.level.gain.setValueAtTime(1, now);
+    old.level.gain.linearRampToValueAtTime(0, now + 0.03);
+    setTimeout(() => { inputNode.disconnect(old.node); old.level.disconnect(); }, 80);
+  }
+  shaper = { node, level };
+}
+function updateSound() {
+  if (source && !pending) { pending = true; setTimeout(swapShaper, 60); }
+}
+/* The drums are made here: two bars at 100 beats per minute. Change the pattern in the lists (16th notes). */
+const PATTERN = {
+  kick: [0, 7, 10, 16, 23, 26, 29],
+  snare:      [4, 12, 20, 28],
+  hihat:      [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]
+};
+function makeDrums() {
+  const sr = ctx.sampleRate, step = 60 / 100 / 4, len = Math.round(32 * step * sr);
+  const buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+  // The tail of a hit continues from the start of the loop, so it repeats without a jump
+  const hit = (slot, secs, make) => {
+    const start = Math.round(slot * step * sr), f = make();
+    for (let i = 0; i < secs * sr; i++) d[(start + i) % len] += f(i / sr) * Math.min(1, (secs - i / sr) / 0.01);
+  };
+  const noise = () => Math.random() * 2 - 1;
+  for (const n of PATTERN.kick) hit(n, 0.45, () => t =>
+    Math.sin(2 * Math.PI * (48 * t + 5 * (1 - Math.exp(-t * 28)))) * Math.exp(-t * 8));
+  for (const n of PATTERN.snare) hit(n, 0.3, () => t =>
+    0.45 * Math.sin(2 * Math.PI * 185 * t) * Math.exp(-t * 18) + 0.45 * noise() * Math.exp(-t * 16));
+  for (const n of PATTERN.hihat) hit(n, 0.09, () => {
+    let prev = 0;
+    return t => { const s = noise(), h = s - prev; prev = s; return 0.13 * h * Math.exp(-t * 55); };
+  });
+  let max = 0;
+  for (const x of d) max = Math.max(max, Math.abs(x));
+  for (let i = 0; i < len; i++) d[i] /= max;
+  return buf;
+}
+let drums;
+function chooseSound(newValue) {
+  sound = newValue;
+  for (const a of ["off", "tone", "drums"]) el("sound-" + a).setAttribute("aria-pressed", a === sound);
+  if (source) {               // fades out the old sound before it is stopped
+    const k = source, i = inputNode, f = shaper, now = ctx.currentTime;
+    f.level.gain.cancelScheduledValues(now);
+    f.level.gain.setValueAtTime(1, now);
+    f.level.gain.linearRampToValueAtTime(0, now + 0.03);
+    setTimeout(() => { k.stop(); i.disconnect(); f.level.disconnect(); }, 80);
+    source = shaper = null;
+  }
+  if (sound === "off") return;
+  if (!ctx) {                // the browser only allows sound after a click
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    volume = ctx.createGain();
+    volume.connect(ctx.destination);
+    setVolume();
+  }
+  ctx.resume();
+  if (sound === "tone") {
+    source = ctx.createOscillator();
+    source.frequency.value = 220;
+  } else {
+    source = ctx.createBufferSource();
+    source.buffer = drums ??= makeDrums();
+    source.loop = true;
+  }
+  inputNode = ctx.createGain();
+  source.connect(inputNode);
+  source.start();
+  swapShaper();
+}
+const setVolume = () => { if (ctx) volume.gain.setTargetAtTime(0.7 * el("volume").value ** 2, ctx.currentTime, 0.02); };
+el("volume").addEventListener("input", setVolume);
+el("clean").addEventListener("change", updateSound);
+for (const a of ["off", "tone", "drums"]) el("sound-" + a).addEventListener("click", () => chooseSound(a));
+
+res = calculate();
+draw();
+chooseSound("off");
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(animate);
+</script>
+</body>
+</html>

@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ohm's Law</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14181f">
+<script>navigator.serviceWorker?.register("sw.js");</script>
+<style>
+  /* ---------- APPEARANCE: change the colours here ---------- */
+  :root {
+    --bg: #14181f; --card: #1e242e; --text: #edf0f4; --muted: #a3adba; --line: #3a4453;
+    --U: #ffc94d; --I: #5cc8ff; --R: #c9a0ff; --P: #ff8a66; --E: #7fd99a; --K: #ff9ecb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 24px 16px 40px; max-width: 860px;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0; font-size: 28px; }
+  h2 { margin: 28px 0 0; font-size: 22px; }
+  p { margin: 4px 0 0; color: var(--muted); }
+  svg { display: block; width: 100%; height: auto; margin: 16px 0 8px; }
+  svg text { fill: var(--text); font: 600 20px system-ui, "Segoe UI", sans-serif; text-anchor: middle; }
+
+  @media (max-width: 500px) { svg text { font-size: 26px; } svg #tU { font-size: 21px; } }
+
+  /* The AC/DC switch */
+  #type { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 16px; padding: 4px;
+          background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  #type button { padding: 8px; border: 0; border-radius: 7px; background: none; color: var(--muted);
+                 font: 15px/1.3 system-ui, "Segoe UI", sans-serif; cursor: pointer; }
+  #type b { display: block; font-size: 20px; }
+  #type button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+
+  #controls, #usage { display: grid; gap: 12px; margin-top: 16px; }
+  @media (min-width: 680px) { #controls, #usage { grid-template-columns: 1fr 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card.locked { border-style: dashed; border-color: var(--color); }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .name { flex: 1; font-weight: 600; color: var(--color); }
+  .arrow { width: 1.2em; text-align: center; color: var(--color); }
+  .number {
+    width: 84px; padding: 4px 8px; text-align: right; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    font: 600 18px system-ui, "Segoe UI", sans-serif;
+  }
+  .unit { width: 1.2em; }
+  #usage .card { --color: var(--E); }
+  #usage .unit { width: 2.2em; }
+  #usage .formula { margin-top: 10px; }
+  #usage .card.power { --color: var(--P); }
+  @media (min-width: 680px) { #usage .wide { grid-column: 1 / -1; } }
+  .note { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 30px;
+           color: var(--muted); font-size: 14px; }
+  #timeUnit, #useCircuit { padding: 4px 8px; color: var(--text); background: var(--bg);
+           border: 1px solid var(--line); border-radius: 6px; font: 15px system-ui, "Segoe UI", sans-serif; cursor: pointer; }
+  #usage .card.price { --color: var(--K); }
+  #usage .price .unit { width: auto; }
+  #cost { font-weight: 600; font-size: 22px; }
+  input[type=range] { width: 100%; height: 32px; margin: 6px 0 0; accent-color: var(--color); }
+  input:disabled { opacity: .5; }
+  .hold { color: var(--muted); font-size: 14px; cursor: pointer; }
+  .bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .formula { text-align: right; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .formula b { display: block; font-size: 22px; color: var(--color); }
+  #message { min-height: 1.5em; }
+  /* ---------- PINNED ANIMATION: narrow screen = top, wide screen = left side ---------- */
+  .scene { background: var(--bg); }
+  .drawing { margin: 8px 0; max-height: 36vh; }
+  @media (max-width: 719px) and (min-height: 500px) {
+    .scene { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 4px 16px;
+             border-bottom: 1px solid var(--line); }
+  }
+  @media (min-width: 720px) {
+    body { max-width: 1240px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+    .scene { position: sticky; top: 0; padding: 8px 0; }
+    .drawing { max-height: max(130px, calc(100vh - 40px)); }
+    .panel #controls { grid-template-columns: 1fr; }
+  }
+  @media (min-width: 1000px) { .layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+</style>
+</head>
+<body>
+
+<h1>Ohm's Law</h1>
+<p>Drag a slider and see what happens to the others. The held value stays fixed.</p>
+
+<div class="layout">
+<!-- Pinned: the drawing stays visible while you change the circuit values -->
+<div class="scene">
+<svg class="drawing" viewBox="0 0 640 250" role="img" aria-label="Circuit with a power source and a resistor">
+  <!-- The wire, with the electrons as dots on top -->
+  <path d="M90 50 H550 V200 H90 Z" fill="none" stroke="#3a4453" stroke-width="14" stroke-linejoin="round"/>
+  <path id="electrons" d="M90 50 H550 V200 H90 Z" fill="none" stroke="#5cc8ff" stroke-width="7"
+        stroke-linecap="round" stroke-dasharray="0 20"/>
+  <!-- Battery (shown for DC) -->
+  <g id="battery">
+  <rect x="62" y="80" width="56" height="90" rx="6" fill="#1e242e" stroke="#ffc94d" stroke-width="3"/>
+  <rect x="78" y="70" width="24" height="10" fill="#ffc94d"/>
+  </g>
+  <!-- AC source (shown for AC) -->
+  <g id="acSource">
+    <circle cx="90" cy="125" r="44" fill="#1e242e" stroke="#ffc94d" stroke-width="3"/>
+    <path d="M72 103 q9 -16 18 0 t18 0" fill="none" stroke="#ffc94d" stroke-width="3"/>
+  </g>
+  <text id="tU" x="90" y="134"></text>
+  <!-- Small graph: the voltage over time -->
+  <path d="M412 125 H528" stroke="#3a4453" stroke-width="2"/>
+  <path id="curve" fill="none" stroke="#ffc94d" stroke-width="3"/>
+  <circle id="dot" r="6" fill="#edf0f4"/>
+  <text id="tPeak" x="470" y="180"></text>
+  <!-- Resistor: the glow shows power, the opening shows resistance -->
+  <circle id="glow" cx="320" cy="50" r="48" fill="#ff8a66" style="filter:blur(14px)"/>
+  <rect x="250" y="22" width="140" height="56" rx="8" fill="#1e242e" stroke="#c9a0ff" stroke-width="3"/>
+  <rect id="opening" x="253" width="134" fill="#5cc8ff"/>
+  <text id="tR" x="320" y="122"></text>
+  <text id="tI" x="320" y="236"></text>
+  <text id="tP" x="320" y="152"></text>
+</svg>
+
+</div>
+
+<div class="panel">
+<div id="type" role="group" aria-label="Current type">
+  <button id="DC"><b>DC</b>Direct current</button>
+  <button id="AC"><b>AC</b>Alternating current</button>
+</div>
+<p id="explanation"></p>
+<div id="controls"></div>
+<p id="message" role="status"></p>
+</div>
+</div>
+
+<h2>Energy use and cost</h2>
+<p>Enter power and time to see the energy used in kWh. Or type the kWh you need, such as a battery's capacity, to see how long it takes.</p>
+<div id="usage">
+  <div class="card power">
+    <div class="row">
+      <span class="name">Power (P)</span>
+      <input class="number" id="numberPower" inputmode="decimal" aria-label="Power in watts for energy use, value">
+      <span class="unit">W</span>
+    </div>
+    <input type="range" id="slPower" aria-label="Power in watts for energy use" step="any">
+    <div class="note"><span id="powerSource"></span><button id="useCircuit">Use circuit power</button></div>
+  </div>
+  <div class="card">
+    <div class="row">
+      <span class="name">Time (t)</span>
+      <input class="number" id="numberT" inputmode="decimal" aria-label="Time, value">
+      <select id="timeUnit" aria-label="Time unit"></select>
+    </div>
+    <input type="range" id="slT" aria-label="Time" step="any">
+    <div class="note"><span id="inHours"></span></div>
+  </div>
+  <div class="card wide">
+    <div class="row">
+      <span class="name">Energy (E)</span>
+      <input class="number" id="numberE" inputmode="decimal" aria-label="Energy in kilowatt-hours, value">
+      <span class="unit">kWh</span>
+    </div>
+    <div class="formula"><b>E = P · t / 1000 <small>(t in hours)</small></b><span id="calcE"></span></div>
+  </div>
+  <div class="card price">
+    <div class="row">
+      <span class="name">Electricity price</span>
+      <input class="number" id="numberPrice" inputmode="decimal" aria-label="Electricity price in kroner per kilowatt-hour, value">
+      <span class="unit">kr/kWh</span>
+    </div>
+    <input type="range" id="slPrice" aria-label="Electricity price in kroner per kilowatt-hour" min="0" max="10" step="0.01">
+  </div>
+  <div class="card price">
+    <div class="row">
+      <span class="name">Cost</span>
+      <span id="cost"></span>
+    </div>
+    <div class="formula"><b>Cost = E · price</b><span id="calcCost"></span></div>
+  </div>
+</div>
+
+<script>
+/* ---------- THE QUANTITIES: change min, max and start values here ----------
+   u and i tell how the quantity is built up from voltage and current:
+   R = U / I  ->  u: 1, i: -1        P = U * I  ->  u: 1, i: 1            */
+const S = {
+  U: { name: "Voltage (U)", unit: "V", min: 1,    max: 400,   u: 1, i: 0, formula: "R · I" },
+  I: { name: "Current (I)",    unit: "A", min: 0.01, max: 32,    u: 0, i: 1, formula: "U / R" },
+  R: { name: "Resistance (R)", unit: "Ω", min: 1,    max: 10000, u: 1, i: -1, formula: "U / I" },
+  P: { name: "Power (P)",   unit: "W", min: 0.1,  max: 7400,  u: 1, i: 1, formula: "U · I" }
+};
+const START = {         // start values for each current type; R and P are calculated from these
+  DC: { U: 12,  I: 2 },
+  AC: { U: 230, I: 2 }
+};
+const START_HELD = "U"; // which quantity is held at start and after changing current type
+let type = "DC";        // "DC" or "AC" at start
+let { U, I } = START[type];
+let held = START_HELD;
+
+// The time units: number of hours in each, and how far the slider goes
+const TIME = {
+  hour:  { name: "hours",  hours: 1,        max: 1000 },
+  day:   { name: "days",   hours: 24,       max: 365 },
+  week:  { name: "weeks",  hours: 168,      max: 52 },
+  month: { name: "months", hours: 8760 / 12, max: 24 },   // average month
+  year:  { name: "years",  hours: 8760,     max: 10 }     // 365 days
+};
+const TIME_MIN = 0.1;
+const POWER = { min: 0.1, max: 25000 };  // the power slider in the energy section
+let time = 1, timeUnit = "hour";           // time at start
+let ownPower = null;  // power entered in the energy section; null = use the power from the circuit
+let timeIsAnswer = false;  // true when the time is calculated from kWh
+let price = 1.5;         // electricity price at start, kr per kWh
+
+const all = Object.keys(S);
+const el = id => document.getElementById(id);
+const valueFor = k => U ** S[k].u * I ** S[k].i;
+const fmt = v => v.toLocaleString("en-GB", {
+  useGrouping: false, maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : v >= 1 ? 2 : 3
+});
+
+/* ---------- Creates the four cards with sliders ---------- */
+for (const k of all) {
+  const s = S[k];
+  el("controls").insertAdjacentHTML("beforeend", `
+    <div class="card" id="card${k}" style="--color: var(--${k})">
+      <div class="row">
+        <span class="name">${s.name}</span>
+        <span class="arrow" id="arrow${k}"></span>
+        <input class="number" id="number${k}" inputmode="decimal" aria-label="${s.name}, value">
+        <span class="unit">${s.unit}</span>
+      </div>
+      <input type="range" id="sl${k}" aria-label="${s.name}" step="any"
+             min="${Math.log(s.min)}" max="${Math.log(s.max)}">
+      <div class="bottom">
+        <label class="hold"><input type="radio" name="hold" value="${k}" ${k === held ? "checked" : ""}> Hold</label>
+        <div class="formula"><b>${k} = ${s.formula}</b><span id="calc${k}"></span></div>
+      </div>
+    </div>`);
+
+  // The sliders are logarithmic, so both small and large values are easy to hit
+  el("sl" + k).addEventListener("input", e => change(k, Math.exp(+e.target.value)));
+  el("number" + k).addEventListener("change", e => {
+    const v = parseFloat(e.target.value.replace(",", "."));
+    if (v > 0) change(k, v); else draw();
+  });
+  document.querySelector(`input[value=${k}]`).addEventListener("change", () => hold(k));
+}
+
+/* ---------- Holds a quantity and clears old arrows and messages ---------- */
+function hold(k) {
+  held = k;
+  document.querySelector(`input[value=${k}]`).checked = true;
+  all.forEach(a => el("arrow" + a).textContent = "");
+  el("message").textContent = "";
+  draw();
+}
+
+/* ---------- Usage: energy (kWh) = power (W) * time (hours) / 1000 ---------- */
+const fmtE = v => v >= 1 ? fmt(v) : v.toLocaleString("en-GB", { maximumSignificantDigits: 3 });
+const power = () => ownPower ?? valueFor("P");
+const setTime = v => { time = v; timeIsAnswer = false; };
+const setPower = v => { ownPower = v; };
+const setEnergy = v => { time = v * 1000 / power() / TIME[timeUnit].hours; timeIsAnswer = true; };
+
+for (const k in TIME) el("timeUnit").add(new Option(TIME[k].name, k));
+el("slT").min = Math.log(TIME_MIN);
+el("slPower").min = Math.log(POWER.min);
+el("slPower").max = Math.log(POWER.max);
+el("slT").addEventListener("input", e => { setTime(Math.exp(+e.target.value)); draw(); });
+el("slPower").addEventListener("input", e => { setPower(Math.exp(+e.target.value)); draw(); });
+for (const [id, set] of [["numberT", setTime], ["numberPower", setPower], ["numberE", setEnergy]]) {
+  el(id).addEventListener("change", e => {
+    const v = parseFloat(e.target.value.replace(",", "."));
+    if (v > 0) set(v);
+    draw();
+  });
+}
+el("useCircuit").addEventListener("click", () => { ownPower = null; draw(); });
+// New unit: a number you chose yourself stays (1 hour -> 1 month),
+// but a time calculated from kWh is converted (48 hours -> 2 days)
+el("timeUnit").addEventListener("change", e => {
+  if (timeIsAnswer) time *= TIME[timeUnit].hours / TIME[e.target.value].hours;
+  timeUnit = e.target.value;
+  draw();
+});
+
+el("slPrice").addEventListener("input", e => { price = +e.target.value; draw(); });
+el("numberPrice").addEventListener("change", e => {
+  const v = parseFloat(e.target.value.replace(",", "."));
+  if (v >= 0) price = v;
+  draw();
+});
+
+/* ---------- Switches between direct and alternating current, with the start values for that type ---------- */
+for (const t of ["DC", "AC"]) el(t).addEventListener("click", () => {
+  if (t === type) return;
+  type = t;
+  ({ U, I } = START[t]);
+  hold(START_HELD);
+});
+
+/* ---------- Calculates the others when one value changes ---------- */
+function change(k, newValue) {
+  // Find how much U and I must change for k to change while the held one stays still
+  const L = S[held];
+  let du = -L.i, di = L.u;
+  const scale = S[k].u * du + S[k].i * di;
+  du /= scale; di /= scale;
+
+  const wanted = Math.log(newValue / valueFor(k));
+  let step = wanted, stop = "";
+  // Stop if one of the quantities would end up outside its own slider
+  for (const a of all) {
+    const f = S[a].u * du + S[a].i * di;
+    if (!f) continue;
+    const limit = Math.log((f * wanted > 0 ? S[a].max : S[a].min) / valueFor(a)) / f;
+    if (Math.abs(step) > Math.abs(limit) + 1e-9) { step = limit; stop = a; }
+  }
+  U *= Math.exp(du * step);
+  I *= Math.exp(di * step);
+
+  for (const a of all) {
+    const direction = (S[a].u * du + S[a].i * di) * wanted;
+    el("arrow" + a).textContent = direction > 1e-9 ? "▲" : direction < -1e-9 ? "▼" : "";
+  }
+  el("message").textContent = stop ? `Stopped here: ${S[stop].name} is at the end of its scale.` : "";
+  draw();
+}
+
+/* ---------- Updates everything on screen ---------- */
+function draw() {
+  for (const k of all) {
+    const v = valueFor(k), locked = k === held;
+    el("sl" + k).value = Math.log(v);
+    el("number" + k).value = fmt(v);
+    el("sl" + k).disabled = el("number" + k).disabled = locked;
+    el("card" + k).classList.toggle("locked", locked);
+    el("t" + k).textContent = `${fmt(v)} ${S[k].unit}`;
+  }
+  const fraction = k => Math.log(valueFor(k) / S[k].min) / Math.log(S[k].max / S[k].min); // 0 to 1
+  const height = 44 - 40 * fraction("R");
+  el("opening").setAttribute("height", height);
+  el("opening").setAttribute("y", 50 - height / 2);
+  el("glow").setAttribute("opacity", fraction("P"));
+
+  // The formula in each card, with the numbers put in (replaces U, I and R with the values)
+  for (const k of all) {
+    el("calc" + k).textContent = `${fmt(valueFor(k))} = ` +
+      S[k].formula.replace(/[UIR]/g, b => fmt(valueFor(b)));
+  }
+
+  // Usage
+  const hours = time * TIME[timeUnit].hours;
+  const energy = power() * hours / 1000;
+  el("slPower").value = Math.log(power());
+  el("numberPower").value = fmtE(power());
+  el("powerSource").textContent = ownPower === null ? "Follows the circuit above" : "Your own value";
+  el("useCircuit").style.visibility = ownPower === null ? "hidden" : "";
+  el("slT").max = Math.log(TIME[timeUnit].max);
+  el("slT").value = Math.log(time);
+  el("numberT").value = fmtE(time);
+  el("timeUnit").value = timeUnit;
+  el("inHours").textContent = timeUnit === "hour" ? "" : `= ${fmtE(hours)} hours`;
+  el("numberE").value = fmtE(energy);
+  el("calcE").textContent = `${fmtE(energy)} = ${fmtE(power())} · ${fmtE(hours)} / 1000`;
+  const cost = (energy * price).toFixed(2);
+  el("slPrice").value = price;
+  el("numberPrice").value = fmt(price);
+  el("cost").textContent = `${cost} kr`;
+  el("calcCost").textContent = `${cost} = ${fmtE(energy)} · ${fmt(price)}`;
+
+  // AC or DC
+  const ac = type === "AC";
+  el("DC").setAttribute("aria-pressed", !ac);
+  el("AC").setAttribute("aria-pressed", ac);
+  el("battery").style.display = ac ? "none" : "";
+  el("acSource").style.display = ac ? "" : "none";
+  el("explanation").textContent = ac
+    ? "The current keeps changing direction. U and I are RMS values, like the 230 V in a wall socket."
+    : "The current always flows the same way, as from a battery.";
+  el("tPeak").textContent = ac ? `peak ${fmt(U * Math.SQRT2)} V` : "";
+  let d = "";
+  for (let x = 0; x <= 116; x += 2) d += `${x ? "L" : "M"}${412 + x} ${curveY(x / 116)}`;
+  el("curve").setAttribute("d", d);
+  placeDot();
+}
+
+/* ---------- Motion: more current gives higher speed ----------
+   With AC the electrons move back and forth. In reality this happens
+   50 times a second; here it is slowed down so you can see it.     */
+const PERIOD = 2;       // seconds per cycle on screen
+let pos = 0, previous = 0, phase = 0;
+
+function curveY(f) {     // the height on the graph, f goes from 0 to 1
+  return type === "AC" ? 125 - 30 * Math.sin(2 * Math.PI * f) : 100;
+}
+function placeDot() {
+  el("dot").setAttribute("cx", 412 + 116 * phase);
+  el("dot").setAttribute("cy", curveY(phase));
+}
+function animate(t) {
+  const dt = Math.min(t - previous, 50) / 1000;
+  previous = t;
+  phase = (phase + dt / PERIOD) % 1;
+  let speed = 6 + 134 * Math.log(I / S.I.min) / Math.log(S.I.max / S.I.min);
+  if (type === "AC") speed *= Math.sin(2 * Math.PI * phase);
+  pos = (pos + speed * dt) % 20;
+  el("electrons").setAttribute("stroke-dashoffset", -pos);
+  placeDot();
+  requestAnimationFrame(animate);
+}
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(animate);
+
+draw();
+</script>
+</body>
+</html>

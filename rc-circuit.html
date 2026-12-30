@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC Circuit</title>
+<meta name="theme-color" content="#14181f">
+<style>
+  /* ---------- APPEARANCE: change the colours here (same as Ohm's Law) ---------- */
+  :root {
+    color-scheme: dark;
+    --bg: #14181f; --card: #1e242e; --text: #edf0f4; --muted: #a3adba; --line: #3a4453;
+    --U: #ffc94d; --I: #5cc8ff; --R: #c9a0ff; --P: #ff8a66; --C: #7fd99a; --F: #ff9ecb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 24px 16px 40px; max-width: 860px;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+  p { margin: 4px 0 0; color: var(--muted); }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 3px solid var(--I); outline-offset: 2px; }
+
+  /* ---------- CONTROLS AND CARDS ---------- */
+  svg { display: block; width: 100%; height: auto; }
+  svg text { fill: var(--text); font: 600 20px system-ui, "Segoe UI", sans-serif; text-anchor: middle; }
+  svg .soft { fill: var(--muted); }
+  @media (max-width: 500px) { svg text { font-size: 26px; } svg .small { font-size: 20px; } }
+
+  .switch { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin-top: 16px; padding: 4px;
+            background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .switch button { min-height: 44px; padding: 6px 4px; border: 0; border-radius: 7px; background: none; color: var(--muted);
+                   font: 600 16px/1.2 system-ui, "Segoe UI", sans-serif; cursor: pointer; }
+  .switch button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+  .action { min-height: 44px; margin-top: 12px; padding: 8px 16px; color: var(--text); background: var(--card);
+            border: 1px solid var(--line); border-radius: 10px; font: 600 16px system-ui, "Segoe UI", sans-serif; cursor: pointer; }
+  .action[aria-pressed=true] { background: var(--I); color: var(--bg); }
+  .check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; cursor: pointer; }
+  .check input { width: 20px; height: 20px; accent-color: var(--I); }
+
+  .cards { display: grid; gap: 12px; margin-top: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .name { flex: 1; font-weight: 600; color: var(--color); }
+  .arrow { width: 1.2em; text-align: center; color: var(--color); }
+  .number { width: 84px; padding: 4px 8px; text-align: right; color: var(--text); background: var(--bg);
+            border: 1px solid var(--line); border-radius: 6px; font: 600 18px system-ui, "Segoe UI", sans-serif; }
+  .unit { width: 2em; }
+  .value { font-weight: 600; font-size: 22px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  input[type=range] { display: block; width: 100%; height: 36px; margin: 6px 0 0; accent-color: var(--color); }
+  .formula { margin-top: 4px; text-align: right; line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .formula b { display: block; font-size: 18px; color: var(--color); }
+  #message { min-height: 3em; margin-top: 12px; color: var(--text); }
+  #results { margin-top: 24px; }
+  @media (min-width: 560px) { #results { grid-template-columns: 1fr 1fr; } }
+
+  /* ---------- PINNED DRAWING: narrow screen = top, wide screen = left side ---------- */
+  .scene { background: var(--bg); }
+  .drawing { margin: 8px 0; max-height: 36vh; }
+  @media (max-width: 719px) and (min-height: 500px) {
+    .scene { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 4px 16px; border-bottom: 1px solid var(--line); }
+  }
+  @media (min-width: 720px) {
+    body { max-width: 1240px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+    .scene { position: sticky; top: 0; padding: 8px 0; }
+    .drawing { max-height: max(130px, calc(100vh - 40px)); }
+  }
+  @media (min-width: 1000px) { .layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } #results { grid-template-columns: 1fr 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<script>
+/* =====================================================================
+   HELPERS
+   ===================================================================== */
+const el = id => document.getElementById(id);
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// 3 meaningful digits, as in Ohm's Law
+const fmt = v => v.toLocaleString("en-GB", {
+  useGrouping: false, maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : v >= 1 ? 2 : 3
+});
+// Splits 4700 into ["4.7", "k"] and 0.0000001 into ["100", "n"]
+const PREFIX = [[1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
+function eng(v) {
+  if (!(v > 1e-12)) return ["0", "", 1];
+  const [size, letter] = PREFIX.find(([s]) => v >= s * 0.9995) || PREFIX.at(-1);
+  return [fmt(v / size), letter, size];
+}
+const show = (v, unit) => { const [n, p] = eng(v); return `${n} ${p}${unit}`; };
+
+/* ---------- Drawing parts ---------- */
+const wire = d => `<path d="${d}" fill="none" stroke="#3a4453" stroke-width="14" stroke-linejoin="round"/>`;
+const dots = (id, d) => `<path id="${id}" d="${d}" fill="none" stroke="#5cc8ff" stroke-width="7" stroke-linecap="round" stroke-dasharray="0 20"/>`;
+const battery = (x, y) => `<g id="battery">
+  <rect x="${x - 28}" y="${y - 45}" width="56" height="90" rx="6" fill="#1e242e" stroke="#ffc94d" stroke-width="3"/>
+  <rect x="${x - 12}" y="${y - 55}" width="24" height="10" fill="#ffc94d"/>
+  <text class="small" id="tU" x="${x}" y="${y + 8}"></text></g>`;
+// Resistor: the glow shows power, the opening shows resistance
+function resistor(id, x, y, length, upright) {
+  const w = upright ? 50 : length, h = upright ? length : 50;
+  return `<circle id="glow${id}" cx="${x}" cy="${y}" r="42" fill="#ff8a66" opacity="0" style="filter:blur(13px)"/>
+    <rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="8" fill="#1e242e" stroke="#c9a0ff" stroke-width="3"/>
+    <path id="open${id}" d="M${upright ? `${x} ${y - h / 2 + 3} V${y + h / 2 - 3}` : `${x - w / 2 + 3} ${y} H${x + w / 2 - 3}`}" stroke="#5cc8ff"/>`;
+}
+function setResistor(id, ohm, s, watt) {
+  el("open" + id).setAttribute("stroke-width", 38 - 34 * Math.log(ohm / s.min) / Math.log(s.max / s.min));
+  el("glow" + id).setAttribute("opacity", clamp(Math.log10(watt / 0.001) / 4, 0, 1));
+}
+const put = (id, text) => { el(id).textContent = text; };
+
+// Moving dots. speed is in drawing units per second; negative = backwards
+const flow = {};
+function moveDots(dt) {
+  for (const id in flow) {
+    flow[id].pos = (flow[id].pos + flow[id].speed * dt) % 20;
+    el(id)?.setAttribute("stroke-dashoffset", -flow[id].pos);
+  }
+}
+const setFlow = (id, speed) => { (flow[id] ??= { pos: 0 }).speed = speed; };
+// Turns a current into a speed that is easy to see (logarithmic)
+const speedFor = (amps, min, max) => amps < min / 10 ? 0 : 8 + 130 * clamp(Math.log(amps / min) / Math.log(max / min), 0, 1);
+
+/* =====================================================================
+   RC CIRCUIT
+     sliders  - min, max and start values: change them here
+     mode     - the buttons at the top
+     scene    - the drawing
+     draw(v)  - calculates, updates the drawing, returns the result cards
+   ===================================================================== */
+const RC_SECONDS = 6;     // screen time for a full charge when it is too fast or too slow to watch
+const tool = {
+  title: "RC Circuit",
+  lead: "Fast at first, then slower and slower. More resistance or a bigger capacitor takes longer.",
+  mode: { key: "action", start: "charge", options: { charge: "Charge", discharge: "Discharge" } },
+  sliders: {
+    U: { name: "Voltage (U)", unit: "V", min: 1, max: 24, start: 9, color: "var(--U)" },
+    R: { name: "Resistor (R)", unit: "Ω", min: 100, max: 1e6, start: 10000, color: "var(--R)" },
+    C: { name: "Capacitor (C)", unit: "F", min: 1e-9, max: 4.7e-3, start: 1e-4, color: "var(--C)" }
+  },
+  check: { key: "auto", start: true, label: "Switch between charge and discharge by itself" },
+  scene: `<svg class="drawing" viewBox="0 0 640 280" role="img" aria-label="Capacitor filling up through a resistor, with a graph of the voltage">
+    ${wire("M290 185 V240 H60 V50 H290 V95")}${dots("d1", "M290 185 V240 H60 V50 H290 V95")}
+    ${battery(60, 145)}${resistor("R", 175, 50, 110)}
+    <rect x="250" y="95" width="80" height="90" fill="#1e242e"/><rect id="fill" x="250" width="80" fill="#7fd99a" opacity=".75"/>
+    <path d="M244 95 H336 M244 185 H336" stroke="#7fd99a" stroke-width="7" stroke-linecap="round"/>
+    <text id="tR" x="175" y="112"></text><text id="tC" x="172" y="164"></text>
+    <path d="M390 50 V210 H620" fill="none" stroke="#a3adba" stroke-width="3"/>
+    <path d="M390 60 H620 M436 60 V210" stroke="#3a4453" stroke-width="2" stroke-dasharray="6 6"/>
+    <path id="curve" fill="none" stroke="#7fd99a" stroke-width="3" opacity=".45"/><path id="done" fill="none" stroke="#7fd99a" stroke-width="6" stroke-linecap="round"/>
+    <circle id="dot" r="8" fill="#edf0f4"/>
+    <text id="tNow" x="505" y="36"></text><text id="tEnd" class="soft" x="520" y="244"></text><text class="soft small" x="436" y="240">τ</text></svg>`,
+  setup(v) { v.x = 0; v.from = 0; v.lastU = v.U; if (v.action === "discharge") v.from = v.U; },
+  // x is the time since the switch, counted in time constants (τ)
+  now(v) { const goal = v.action === "charge" ? v.U : 0; return goal + (v.from - goal) * Math.exp(-v.x); },
+  modeChanged(v, before) { v.from = this.now({ ...v, action: before }); v.x = 0; },
+  picked(v) { v.auto = false; },       // pressing Charge or Discharge yourself turns off the automatic switching
+  pace(v) {                            // how much faster or slower than real time we show it
+    const full = 5 * v.R * v.C;
+    return full >= 1 && full <= 20 ? 1 : full / RC_SECONDS;
+  },
+  draw(v) {
+    if (v.U !== v.lastU) {             // new voltage: carry on from the level we are at
+      v.from = this.now({ ...v, U: v.lastU }); v.x = 0; v.lastU = v.U;
+    }
+    const tau = v.R * v.C, pace = this.pace(v);
+    put("tU", `${fmt(v.U)} V`); put("tR", show(v.R, "Ω")); put("tC", show(v.C, "F"));
+    put("tEnd", `5τ = ${time(5 * tau)}`);
+    put("message", pace === 1 ? "Shown in real time." : pace > 1 ? `Shown ${fmt(pace)} times faster than in real life.` : `Shown ${Math.round(1 / pace)} times slower than in real life.`);
+    this.live(v);
+    return [
+      { name: "Time constant (τ)", color: "var(--C)", value: tau, text: time(tau), formula: "τ = R · C", calc: `${show(v.R, "Ω")} · ${show(v.C, "F")}` },
+      { name: "Practically full", color: "var(--U)", value: 5 * tau, text: time(5 * tau), formula: "t = 5 · τ", calc: "99.3 % after five time constants" },
+      { name: "Highest current", color: "var(--I)", value: v.U / v.R, unit: "A", formula: "I = U / R", calc: "Just after the switch, when empty" }
+    ];
+  },
+  live(v) {
+    const u = this.now(v), charging = v.action === "charge", part = clamp(u / v.U, 0, 1);
+    const i = ((charging ? v.U : 0) - u) / v.R;
+    setFlow("d1", Math.abs(i * v.R / v.U) < 0.01 ? 0 : 140 * clamp(i * v.R / v.U, -1, 1));
+    setResistor("R", v.R, this.sliders.R, i * i * v.R);
+    el("battery").style.opacity = charging ? 1 : 0;
+    el("fill").setAttribute("y", 185 - 90 * part); el("fill").setAttribute("height", 90 * part);
+    const X = x => 390 + 46 * Math.min(x, 5), Y = x => 210 - 150 * clamp(this.now({ ...v, x }) / v.U, 0, 1.05);
+    const line = to => { let d = ""; for (let n = 0; n <= 50; n++) d += `${n ? "L" : "M"}${X(to * n / 50)} ${Y(to * n / 50)}`; return d; };
+    el("curve").setAttribute("d", line(5)); el("done").setAttribute("d", line(Math.min(v.x, 5)));
+    el("dot").setAttribute("cx", X(v.x)); el("dot").setAttribute("cy", Y(v.x));
+    put("tNow", `${u.toFixed(1)} V  (${Math.round(part * 100)} %)`);
+  },
+  tick(dt, v) {
+    v.x += dt * this.pace(v) / (v.R * v.C);
+    if (v.auto && v.x > 5.6) setMode(v.action === "charge" ? "discharge" : "charge");
+    else this.live(v);
+  }
+};
+function time(s) {
+  if (s < 1) return show(s, "s");
+  return s < 120 ? `${fmt(s)} s` : s < 7200 ? `${fmt(s / 60)} min` : `${fmt(s / 3600)} h`;
+}
+
+/* =====================================================================
+   THE REST: start values, sliders and cards. You rarely need to touch this.
+   ===================================================================== */
+const NAME = "rc";      // used to remember your values
+const v = {};
+for (const k in tool.sliders) v[k] = tool.sliders[k].start;
+for (const m of [tool.mode, tool.mode2, tool.check]) if (m) v[m.key] = m.start;
+try {
+  const old = JSON.parse(localStorage.getItem("ve-" + NAME)) || {};
+  for (const k in tool.sliders) if (old[k] >= tool.sliders[k].min && old[k] <= tool.sliders[k].max) v[k] = old[k];
+  for (const m of [tool.mode, tool.mode2]) if (m && m.options[old[m.key]]) v[m.key] = old[m.key];
+  if (tool.check && typeof old[tool.check.key] === "boolean") v[tool.check.key] = old[tool.check.key];
+} catch {}
+
+const switchHTML = m => !m ? "" : `<div class="switch" role="group">${Object.entries(m.options).map(([k, name]) =>
+  `<button data-key="${m.key}" data-to="${k}">${name}</button>`).join("")}</div>`;
+
+function open() {
+  el("app").innerHTML = `<h1>${tool.title}</h1><p>${tool.lead}</p>
+    <div class="layout"><div class="scene" id="scene"></div>
+    <div class="panel">${switchHTML(tool.mode)}${switchHTML(tool.mode2)}<div class="cards" id="controls"></div>
+      ${tool.check ? `<label class="check"><input type="checkbox" id="check"> ${tool.check.label}</label>` : ""}
+      <p id="message" role="status"></p>${tool.extra || ""}</div></div>
+    <div class="cards" id="results"></div>`;
+  for (const k in tool.sliders) {
+    const s = tool.sliders[k];
+    el("controls").insertAdjacentHTML("beforeend", `<div class="card" id="card${k}" style="--color:${s.color}">
+      <div class="row"><span class="name">${s.name}</span>
+        <input class="number" id="n${k}" inputmode="decimal" autocomplete="off" aria-label="${s.name}, value"><span class="unit" id="u${k}"></span></div>
+      <input type="range" id="s${k}" aria-label="${s.name}" min="${Math.log(s.min)}" max="${Math.log(s.max)}" step="any"></div>`);
+    // The sliders are logarithmic, so both small and large values are easy to hit
+    el("s" + k).addEventListener("input", e => { v[k] = clamp(Math.exp(+e.target.value), s.min, s.max); refresh(); });
+    // A number you type uses the unit shown beside it. You can also write 4.7k or 100n
+    el("n" + k).addEventListener("change", e => {
+      const m = e.target.value.trim().replace(",", ".").match(/^(\d*\.?\d+)\s*([MkmuµnpK]?)/);
+      if (m) {
+        const letter = m[2].replace("u", "µ").replace("K", "k");
+        v[k] = clamp(+m[1] * (letter ? PREFIX.find(p => p[1] === letter)[0] : eng(v[k])[2]), s.min, s.max);
+      }
+      refresh();
+    });
+  }
+  document.querySelectorAll(".switch button").forEach(b => b.addEventListener("click", () => {
+    tool.picked?.(v); setMode(b.dataset.to, b.dataset.key);
+  }));
+  if (tool.check) el("check").addEventListener("change", e => { v[tool.check.key] = e.target.checked; refresh(); });
+  drawScene(v);
+  tool.setup?.(v);
+  refresh();
+}
+function drawScene(v) { el("scene").innerHTML = typeof tool.scene === "function" ? tool.scene(v) : tool.scene; }
+
+function setMode(to, key = tool.mode.key) {
+  const before = v[key];
+  if (before !== to) {
+    v[key] = to;
+    if (key === tool.mode.key) tool.modeChanged?.(v, before);
+    if (typeof tool.scene === "function") drawScene(v);
+  }
+  refresh();
+}
+
+function refresh() {
+  const results = tool.draw(v);
+  for (const k in tool.sliders) {
+    const s = tool.sliders[k], [number, letter] = eng(v[k]);
+    el("s" + k).value = Math.log(v[k]);
+    el("n" + k).value = number;
+    put("u" + k, letter + s.unit);
+    if (s.when) el("card" + k).hidden = !v[s.when];
+  }
+  document.querySelectorAll(".switch button").forEach(b => b.setAttribute("aria-pressed", v[b.dataset.key] === b.dataset.to));
+  if (tool.check) el("check").checked = v[tool.check.key];
+  el("results").innerHTML = results.map(r => {
+    const old = last[r.name], arrow = old === undefined || Math.abs(r.value - old) <= 1e-9 * Math.abs(old) ? "" : r.value > old ? "▲" : "▼";
+    last[r.name] = r.value;
+    return `<div class="card" style="--color:${r.color}"><div class="row"><span class="name">${r.name}</span><span class="arrow">${arrow}</span>
+      <span class="value">${r.text ?? show(r.value, r.unit)}</span></div><div class="formula"><b>${r.formula}</b>${r.calc}</div></div>`;
+  }).join("");
+  try { localStorage.setItem("ve-" + NAME, JSON.stringify(v)); } catch {}
+}
+
+const last = {};         // the previous results, for the arrows
+let previous = 0;
+function frame(t) {
+  const dt = Math.min(t - previous, 50) / 1000;
+  previous = t;
+  tool.tick?.(dt, v);
+  if (!calm) moveDots(dt);
+  requestAnimationFrame(frame);
+}
+open();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

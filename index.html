@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Visual Electronics</title>
+<meta name="claude:search" content="Interactive electronics app with eight tools: Ohm's law, transistor, amplifier, LED resistor, voltage divider, series and parallel, RC circuit and RC filter with sound. Drag sliders and watch dots flow through dark-themed circuit drawings while the formulas update.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14181f">
+<script>try { navigator.serviceWorker?.register("sw.js").catch(() => {}); } catch {}</script>
+<style>
+  /* ---------- APPEARANCE: change the colours here (same as Ohm's Law) ---------- */
+  :root {
+    color-scheme: dark;
+    --bg: #14181f; --card: #1e242e; --text: #edf0f4; --muted: #a3adba; --line: #3a4453;
+    --U: #ffc94d; --I: #5cc8ff; --R: #c9a0ff; --P: #ff8a66; --C: #7fd99a; --F: #ff9ecb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 24px 16px 40px; max-width: 860px;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+  p { margin: 4px 0 0; color: var(--muted); }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 3px solid var(--I); outline-offset: 2px; }
+
+  /* ---------- MENU ---------- */
+  #menu { display: grid; gap: 12px; margin-top: 20px; }
+  @media (min-width: 560px) { #menu { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 960px) { #menu { grid-template-columns: repeat(4, 1fr); } #menu a { flex-direction: column; align-items: flex-start; } }
+  #menu a { display: flex; gap: 16px; align-items: center; padding: 14px 16px; color: var(--text);
+            background: var(--card); border: 1px solid var(--line); border-radius: 10px; text-decoration: none; }
+  #menu a:hover { border-color: var(--color); }
+  #menu svg { flex: none; width: 64px; height: 64px; margin: 0; }
+  #menu b { display: block; font-size: 18px; color: var(--color); }
+  #menu span { color: var(--muted); font-size: 15px; line-height: 1.35; display: block; }
+
+  svg { display: block; }
+
+  /* ---------- AN OPEN TOOL: fills the screen below the back link ---------- */
+  body.page { max-width: none; padding: 0; overflow: hidden; }
+  body.page #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  body.page .back { padding: 10px 16px; }
+  body.page iframe { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--line); }
+  .back { display: inline-block; padding: 8px 12px 8px 0; color: var(--I); text-decoration: none; }
+  @media (min-width: 720px) { body { max-width: 1240px; } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<script>
+/* ---------- THE TOOLS ----------
+   Each tool is its own html file. To update one, replace the file.
+   To add one, copy a block below. The order here is the order in the menu. */
+const TOOLS = {
+  ohm: { file: "ohms-law.html", title: "Ohm's Law", color: "var(--U)",
+    menu: "Voltage, current, resistance and power, all connected.",
+    icon: `<path d="M8 54 H24 V46 A20 20 0 1 1 40 46 V54 H56" fill="none" stroke="#ffc94d" stroke-width="7" stroke-linejoin="round"/>` },
+  led: { file: "led-resistor.html", title: "LED Resistor", color: "var(--P)",
+    menu: "Pick a resistor so the LED shines without burning out.",
+    icon: `<path d="M20 14 V50 L48 32 Z" fill="#ff4d4d"/><path d="M50 14 V50 M4 32 H20 M50 32 H62" stroke="#edf0f4" stroke-width="4"/>` },
+  divider: { file: "voltage-divider.html", title: "Voltage Divider", color: "var(--U)",
+    menu: "Two resistors share the voltage, like water in a tank.",
+    icon: `<rect x="14" y="4" width="36" height="56" rx="4" fill="none" stroke="#c9a0ff" stroke-width="4"/><rect x="16" y="28" width="32" height="30" fill="#ffc94d"/>` },
+  series: { file: "series-parallel.html", title: "Series and Parallel", color: "var(--I)",
+    menu: "One path or two? See how the dots split between them.",
+    icon: `<path d="M4 32 H18 M46 32 H60 M18 14 H46 V50 H18 Z" fill="none" stroke="#5cc8ff" stroke-width="4"/><rect x="24" y="7" width="16" height="14" rx="3" fill="#c9a0ff"/><rect x="24" y="43" width="16" height="14" rx="3" fill="#c9a0ff"/>` },
+  rc: { file: "rc-circuit.html", title: "RC Circuit", color: "var(--C)",
+    menu: "Watch a capacitor fill up, and see how long it takes.",
+    icon: `<path d="M6 58 V6 M6 58 H60" stroke="#a3adba" stroke-width="4"/><path d="M8 56 C16 18 30 12 60 10" fill="none" stroke="#7fd99a" stroke-width="5"/>` },
+  filter: { file: "rc-filter.html", title: "RC Filter", color: "var(--F)",
+    menu: "Drag the frequency, see the wave shrink, and hear it.",
+    icon: `<path d="M4 18 H28 C44 18 46 40 60 52" fill="none" stroke="#ff9ecb" stroke-width="5"/><path d="M34 6 V58" stroke="#c9a0ff" stroke-width="3" stroke-dasharray="5 5"/>` },
+  transistor: { file: "transistor.html", title: "Transistor", color: "var(--I)",
+    menu: "A small current controls a much larger one.",
+    icon: `<circle cx="32" cy="32" r="27" fill="none" stroke="#edf0f4" stroke-width="3"/><path d="M4 32 H24 M24 18 V46 M24 27 L42 14 V4 M24 37 L42 50 V60" fill="none" stroke="#5cc8ff" stroke-width="5"/>` },
+  amplifier: { file: "amplifier.html", title: "Amplifier", color: "var(--P)",
+    menu: "Class A, B and AB: see the notch, and hear it.",
+    icon: `<path d="M14 8 V56 L54 32 Z" fill="none" stroke="#ff8a66" stroke-width="5" stroke-linejoin="round"/><path d="M2 32 H14 M54 32 H63" stroke="#edf0f4" stroke-width="4"/>` }
+};
+
+const el = id => document.getElementById(id);
+
+function open() {
+  const tool = TOOLS[location.hash.slice(1)];
+  document.title = tool ? `${tool.title} – Visual Electronics` : "Visual Electronics";
+  document.body.classList.toggle("page", !!tool);
+  scrollTo(0, 0);
+  if (tool) {
+    el("app").innerHTML = `<a class="back" href="#">‹ All tools</a><iframe src="${tool.file}" title="${tool.title}" allow="autoplay"></iframe>`;
+    return;
+  }
+  el("app").innerHTML = `<h1>Visual Electronics</h1><p>Drag a slider and see what happens in the circuit.</p>
+    <nav id="menu">${Object.entries(TOOLS).map(([id, t]) => `<a href="#${id}" style="--color:${t.color}">
+      <svg viewBox="0 0 64 64" aria-hidden="true">${t.icon}</svg><div><b>${t.title}</b><span>${t.menu}</span></div></a>`).join("")}</nav>`;
+}
+addEventListener("hashchange", open);
+open();
+</script>
+</body>
+</html>
