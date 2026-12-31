@@ -55,10 +55,11 @@
   @media (min-width: 680px) { #usage .wide { grid-column: 1 / -1; } }
   .note { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 30px;
            color: var(--muted); font-size: 14px; }
-  #timeUnit, #useCircuit { padding: 4px 8px; color: var(--text); background: var(--bg);
+  #timeUnit, #useCircuit, #currency { padding: 4px 8px; color: var(--text); background: var(--bg);
            border: 1px solid var(--line); border-radius: 6px; font: 15px system-ui, "Segoe UI", sans-serif; cursor: pointer; }
   #usage .card.price { --color: var(--K); }
   #usage .price .unit { width: auto; }
+  #currency { min-width: 0; max-width: 75%; }
   #cost { font-weight: 600; font-size: 22px; }
   input[type=range] { width: 100%; height: 32px; margin: 6px 0 0; accent-color: var(--color); }
   input:disabled { opacity: .5; }
@@ -167,10 +168,11 @@
   <div class="card price">
     <div class="row">
       <span class="name">Electricity price</span>
-      <input class="number" id="numberPrice" inputmode="decimal" aria-label="Electricity price in kroner per kilowatt-hour, value">
-      <span class="unit">kr/kWh</span>
+      <input class="number" id="numberPrice" inputmode="decimal" aria-label="Electricity price per kilowatt-hour, value">
+      <span class="unit" id="priceUnit"></span>
     </div>
-    <input type="range" id="slPrice" aria-label="Electricity price in kroner per kilowatt-hour" min="0" max="10" step="0.01">
+    <input type="range" id="slPrice" aria-label="Electricity price per kilowatt-hour" min="0" step="any">
+    <div class="note"><label for="currency">Currency</label><select id="currency"></select></div>
   </div>
   <div class="card price">
     <div class="row">
@@ -213,7 +215,40 @@ const POWER = { min: 0.1, max: 25000 };  // the power slider in the energy secti
 let time = 1, timeUnit = "hour";           // time at start
 let ownPower = null;  // power entered in the energy section; null = use the power from the circuit
 let timeIsAnswer = false;  // true when the time is calculated from kWh
-let price = 1.5;         // electricity price at start, kr per kWh
+
+// The currencies: electricity price at start (only a rough example), and how far the slider goes
+const CURRENCY = {
+  AUD: { start: 0.35, max: 2 },   BRL: { start: 0.9,  max: 5 },    CAD: { start: 0.2,  max: 1 },
+  CHF: { start: 0.3,  max: 2 },   CNY: { start: 0.6,  max: 5 },    CZK: { start: 6,    max: 40 },
+  DKK: { start: 2.5,  max: 10 },  EUR: { start: 0.3,  max: 2 },    GBP: { start: 0.25, max: 2 },
+  HUF: { start: 40,   max: 300 }, INR: { start: 7,    max: 50 },   ISK: { start: 20,   max: 150 },
+  JPY: { start: 30,   max: 200 }, KRW: { start: 160,  max: 1000 }, MXN: { start: 2,    max: 15 },
+  NOK: { start: 1.5,  max: 10 },  NZD: { start: 0.35, max: 2 },    PLN: { start: 1,    max: 8 },
+  RON: { start: 1.3,  max: 10 },  SEK: { start: 1.5,  max: 10 },   SGD: { start: 0.3,  max: 2 },
+  TRY: { start: 3,    max: 25 },  USD: { start: 0.2,  max: 1 },    ZAR: { start: 3.5,  max: 20 }
+};
+// Which country uses which currency at first start. Euro countries are listed below.
+const COUNTRY = { AU: "AUD", BR: "BRL", CA: "CAD", CH: "CHF", LI: "CHF", CN: "CNY", CZ: "CZK", DK: "DKK", GB: "GBP",
+  HU: "HUF", IN: "INR", IS: "ISK", JP: "JPY", KR: "KRW", MX: "MXN", NO: "NOK", NZ: "NZD", PL: "PLN", RO: "RON",
+  SE: "SEK", SG: "SGD", TR: "TRY", US: "USD", ZA: "ZAR" };
+for (const c of "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK".split(" ")) COUNTRY[c] = "EUR";
+
+function guessCurrency() {     // from the language and country the phone is set to
+  try { return COUNTRY[new Intl.Locale(navigator.language).maximize().region] || "USD"; } catch { return "USD"; }
+}
+let currency = guessCurrency();
+const prices = {};             // your own price in each currency
+try {                          // remembers the currency and prices from last time
+  const old = JSON.parse(localStorage.getItem("ve-currency")) || {};
+  if (CURRENCY[old.currency]) currency = old.currency;
+  for (const c in CURRENCY) if (old.prices?.[c] >= 0) prices[c] = old.prices[c];
+} catch {}
+const price = () => prices[currency] ?? CURRENCY[currency].start;
+function savePrice() {
+  try { localStorage.setItem("ve-currency", JSON.stringify({ currency, prices })); } catch {}
+}
+const money = v => v.toLocaleString("en-GB", { style: "currency", currency, currencyDisplay: "narrowSymbol",
+  ...(v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : {}) });   // very small amounts need more decimals
 
 const all = Object.keys(S);
 const el = id => document.getElementById(id);
@@ -288,10 +323,14 @@ el("timeUnit").addEventListener("change", e => {
   draw();
 });
 
-el("slPrice").addEventListener("input", e => { price = +e.target.value; draw(); });
+const names = new Intl.DisplayNames("en", { type: "currency" });
+for (const c in CURRENCY) el("currency").add(new Option(`${c} – ${names.of(c)}`, c));
+// A new currency has its own price. The old price is not converted, since electricity prices are local
+el("currency").addEventListener("change", e => { currency = e.target.value; savePrice(); draw(); });
+el("slPrice").addEventListener("input", e => { prices[currency] = +(+e.target.value).toPrecision(3); savePrice(); draw(); });
 el("numberPrice").addEventListener("change", e => {
   const v = parseFloat(e.target.value.replace(",", "."));
-  if (v >= 0) price = v;
+  if (v >= 0) { prices[currency] = v; savePrice(); }
   draw();
 });
 
@@ -367,11 +406,16 @@ function draw() {
   el("inHours").textContent = timeUnit === "hour" ? "" : `= ${fmtE(hours)} hours`;
   el("numberE").value = fmtE(energy);
   el("calcE").textContent = `${fmtE(energy)} = ${fmtE(power())} · ${fmtE(hours)} / 1000`;
-  const cost = (energy * price).toFixed(2);
-  el("slPrice").value = price;
-  el("numberPrice").value = fmt(price);
-  el("cost").textContent = `${cost} kr`;
-  el("calcCost").textContent = `${cost} = ${fmtE(energy)} · ${fmt(price)}`;
+  const cost = money(energy * price());
+  const symbol = new Intl.NumberFormat("en-GB", { style: "currency", currency, currencyDisplay: "narrowSymbol" })
+    .formatToParts(0).find(part => part.type === "currency").value;
+  el("currency").value = currency;
+  el("priceUnit").textContent = `${symbol}/kWh`;
+  el("slPrice").max = CURRENCY[currency].max;
+  el("slPrice").value = price();
+  el("numberPrice").value = fmt(price());
+  el("cost").textContent = cost;
+  el("calcCost").textContent = `${cost} = ${fmtE(energy)} · ${fmt(price())}`;
 
   // AC or DC
   const ac = type === "AC";
